@@ -1,0 +1,229 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
+import { AppFooter } from "@/components/layout/AppFooter";
+import { AppHeader, type AppSubView } from "@/components/layout/AppHeader";
+import { ErrorBoundary } from "@/components/layout/ErrorBoundary";
+import { ExternalLinkDialog } from "@/components/layout/ExternalLinkDialog";
+import { SpatialDotGrid } from "@/components/layout/SpatialDotGrid";
+import { ToastHost } from "@/components/layout/ToastHost";
+import { RoomStage } from "@/components/room/RoomStage";
+import { NoticeBanner } from "@/components/ui/notice-banner";
+import { appConfig } from "@/config/app.config";
+import { installGlobalErrorHandlers, normalizeError } from "@/errors/appError";
+import { AnnouncementHost } from "@/features/announcements";
+import { useLiveDrop } from "@/hooks/useLiveDrop";
+import { useRoomFlow } from "@/hooks/useRoomFlow";
+import { useSiteStats } from "@/hooks/useSiteStats";
+import { AboutView } from "@/views/AboutView";
+import { EntryView } from "@/views/EntryView";
+import { TermsView } from "@/views/TermsView";
+import { WaitingRoomView } from "@/views/WaitingRoomView";
+
+function isInAppBrowser(): boolean {
+  return /MicroMessenger|QQ\/|DingTalk|WeCom|AlipayClient/i.test(navigator.userAgent);
+}
+
+export function App() {
+  const { t, i18n } = useTranslation();
+  const {
+    roomState,
+    entryMode,
+    transportState,
+    identity,
+    roomCreatedAt,
+    sasCode,
+    verifySynced,
+    messages,
+    lastError,
+    createRoom,
+    joinWithInput,
+    leaveRoom,
+    kickAndReset,
+    signalVerifyReady,
+    abortHandshakeTimeout,
+    sendText,
+    sendImageFile,
+    sendFile,
+    acceptOfferedFile,
+    markMessagesRead,
+  } = useLiveDrop();
+
+  const { flowView, verificationPhase, notifyExitComplete } = useRoomFlow({
+    hasIdentity: Boolean(identity),
+    roomId: identity?.roomId ?? null,
+    roomState,
+    verifySynced,
+    hasMessages: messages.length > 0,
+    onSignalVerifyReady: signalVerifyReady,
+    onHandshakeTimeout: abortHandshakeTimeout,
+  });
+
+  const [subView, setSubView] = useState<AppSubView>("none");
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+  const siteStats = useSiteStats(subView === "none" && !identity);
+  const [pendingExternalUrl, setPendingExternalUrl] = useState<string | null>(null);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    const saved = localStorage.getItem("livedrop_theme");
+    if (saved === "dark") return true;
+    if (saved === "light") return false;
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+  });
+
+  useEffect(() => {
+    const onScroll = () => {
+      setHeaderScrolled(window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    localStorage.setItem("livedrop_theme", darkMode ? "dark" : "light");
+  }, [darkMode]);
+
+  useEffect(() => {
+    return installGlobalErrorHandlers((err) => {
+      toast.error(t(`errors.${err.code}`, { defaultValue: t("errors.ERR_UNKNOWN") }));
+    });
+  }, [t]);
+
+  useEffect(() => {
+    if (lastError) {
+      toast.error(t(`errors.${lastError.code}`, { defaultValue: t("errors.ERR_UNKNOWN") }));
+    }
+  }, [lastError, t]);
+
+  const openSubView = (view: AppSubView) => {
+    setSubView(view);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const toggleLanguage = () => {
+    const next = i18n.language.startsWith("zh") ? "en-US" : "zh-CN";
+    void i18n.changeLanguage(next);
+  };
+
+  const handleOpenExternal = (url: string) => {
+    window.open(url, "_blank", "noopener,noreferrer");
+    setPendingExternalUrl(null);
+  };
+
+  const wrapAction = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (err) {
+      const appErr = normalizeError(err);
+      toast.error(t(`errors.${appErr.code}`, { defaultValue: t("errors.ERR_UNKNOWN") }));
+    }
+  };
+
+  const isRoomStage = subView === "none" && Boolean(identity) && flowView === "room";
+
+  return (
+    <ErrorBoundary fallbackTitle={t("errors.ERR_INTERNAL")}>
+      <div
+        className={`relative flex flex-col bg-background ${
+          isRoomStage ? "h-dvh overflow-hidden" : "min-h-dvh overflow-x-clip"
+        }`}
+      >
+        <SpatialDotGrid darkMode={darkMode} />
+        <AppHeader
+          subView={subView}
+          scrolled={headerScrolled}
+          darkMode={darkMode}
+          githubUrl={appConfig.githubUrl}
+          onNavigate={openSubView}
+          onToggleTheme={setDarkMode}
+          onToggleLanguage={toggleLanguage}
+        />
+
+        <div
+          className={
+            isRoomStage
+              ? "relative z-10 flex min-h-0 flex-1 flex-col"
+              : "relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-4 sm:px-6"
+          }
+        >
+          {isInAppBrowser() && (
+            <NoticeBanner
+              variant="warning"
+              title={t("notice.wechatGuideTitle")}
+              description={t("notice.wechatGuideDesc")}
+              className={isRoomStage ? "mx-auto mt-2 w-full max-w-2xl px-4" : "mb-4"}
+            />
+          )}
+
+          <main className={isRoomStage ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"}>
+            {subView === "about" ? (
+              <AboutView
+                inActiveRoom={Boolean(identity)}
+                onBack={() => openSubView("none")}
+              />
+            ) : subView === "terms" ? (
+              <TermsView
+                inActiveRoom={Boolean(identity)}
+                onBack={() => openSubView("none")}
+              />
+            ) : !identity || flowView === "entry" ? (
+              <EntryView
+                stats={siteStats}
+                onCreateRoom={() => wrapAction(createRoom)}
+                onJoinByInput={(val) => wrapAction(() => joinWithInput(val))}
+              />
+            ) : flowView === "lobby" ? (
+              <WaitingRoomView
+                entryMode={entryMode}
+                roomState={roomState}
+                verificationPhase={verificationPhase}
+                sasCode={sasCode}
+                identity={identity}
+                onKickAndReset={() => wrapAction(kickAndReset)}
+                onLeave={leaveRoom}
+                onExitComplete={notifyExitComplete}
+              />
+            ) : (
+              <RoomStage
+                roomState={roomState}
+                transportState={transportState}
+                sasCode={sasCode}
+                createdAt={roomCreatedAt}
+                onLeave={leaveRoom}
+                ready={roomState === "ready"}
+                messages={messages}
+                onSendText={(val) => wrapAction(() => sendText(val))}
+                onSendImage={(f) => wrapAction(() => sendImageFile(f))}
+                onSendFile={(f) => wrapAction(() => sendFile(f))}
+                onAcceptFile={(id) => wrapAction(() => acceptOfferedFile(id))}
+                onMarkRead={markMessagesRead}
+                onOpenExternalUrl={(url) => setPendingExternalUrl(url)}
+              />
+            )}
+          </main>
+
+          {!isRoomStage && (
+            <AppFooter
+              appVersion={appConfig.appVersion}
+              githubUrl={appConfig.githubUrl}
+              feedbackUrl={appConfig.feedbackUrl}
+              onOpenTerms={() => openSubView("terms")}
+              onOpenExternal={(url) => setPendingExternalUrl(url)}
+            />
+          )}
+        </div>
+
+        <ExternalLinkDialog
+          url={pendingExternalUrl}
+          onCancel={() => setPendingExternalUrl(null)}
+          onConfirm={handleOpenExternal}
+        />
+        <AnnouncementHost />
+        <ToastHost darkMode={darkMode} />
+      </div>
+    </ErrorBoundary>
+  );
+}
+
+export default App;

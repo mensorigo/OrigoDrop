@@ -1,0 +1,33 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+.idea/
+.vscode/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Frontend (Node / Vite)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Backend (Go binaries & build artifacts)
+server/livedrop.exe
+server/livedrop
+*.exe
+*.test
+*.out
+coverage.txt
+server/dist/*
+!server/dist/.gitkeep
+server/data/
+data/
+test/

@@ -1,0 +1,40 @@
+.card-edge-glow {
+  border: 1px solid transparent;
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  background-image:
+    linear-gradient(#ffffff, #ffffff),
+    radial-gradient(
+      280px circle at var(--edge-x, 50%) var(--edge-y, 50%),
+      rgba(14, 165, 233, 0.42),
+      rgba(56, 189, 248, 0.16) 40%,
+      rgba(15, 23, 42, 0.05) 75%
+    );
+}
+
+.dark .card-edge-glow {
+  background-image:
+    linear-gradient(#131c28, #131c28),
+    radial-gradient(
+      300px circle at var(--edge-x, 50%) var(--edge-y, 50%),
+      rgba(255, 255, 255, 0.44),
+      rgba(56, 189, 248, 0.34) 28%,
+      rgba(255, 255, 255, 0.06) 68%
+    );
+}
+
+.card-surface-sheen {
+  background: radial-gradient(
+    380px circle at var(--edge-x, 50%) var(--edge-y, 50%),
+    rgba(14, 165, 233, 0.045),
+    transparent 62%
+  );
+}
+
+.dark .card-surface-sheen {
+  background: radial-gradient(
+    380px circle at var(--edge-x, 50%) var(--edge-y, 50%),
+    rgba(120, 195, 255, 0.07),
+    transparent 62%
+  );
+}

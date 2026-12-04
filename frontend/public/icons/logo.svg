@@ -1,0 +1,238 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <!-- Ribbon A (Frost Silver ↘) Smooth Volumetric Surface Gradients -->
+    <linearGradient id="e2ee-a-back" x1="22" y1="130" x2="126" y2="208" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B8C5D6"/>
+      <stop offset="56%" stop-color="#8A9BB2"/>
+      <stop offset="100%" stop-color="#5B6E87"/>
+    </linearGradient>
+    <linearGradient id="e2ee-a-mid" x1="20" y1="128" x2="102" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B0C0D3"/>
+      <stop offset="48%" stop-color="#E4ECF5"/>
+      <stop offset="100%" stop-color="#F8FBFF"/>
+    </linearGradient>
+    <linearGradient id="e2ee-a-arrow" x1="98" y1="46" x2="184" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="44%" stop-color="#E9F0F8"/>
+      <stop offset="100%" stop-color="#9EB0C6"/>
+    </linearGradient>
+
+    <!-- Ribbon A Seamless Two-Layer Rounded 3D Wall Gradients -->
+    <linearGradient id="e2ee-a-wall-deep" x1="22" y1="52" x2="186" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5C6E85"/>
+      <stop offset="55%" stop-color="#3B4B63"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="e2ee-a-wall-bevel" x1="20" y1="50" x2="186" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8FA1B8"/>
+      <stop offset="55%" stop-color="#64748B"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+
+    <!-- Ribbon B (Azure Blue ↖) Smooth Volumetric Surface Gradients -->
+    <linearGradient id="e2ee-b-back" x1="234" y1="126" x2="130" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="55%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <linearGradient id="e2ee-b-mid" x1="236" y1="128" x2="154" y2="208" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="52%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#B8E7FE"/>
+    </linearGradient>
+    <linearGradient id="e2ee-b-arrow" x1="158" y1="210" x2="72" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C4ECFF"/>
+      <stop offset="46%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+
+    <!-- Ribbon B Seamless Two-Layer Rounded 3D Wall Gradients -->
+    <linearGradient id="e2ee-b-wall-deep" x1="234" y1="204" x2="70" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D4ED8"/>
+      <stop offset="55%" stop-color="#132D6B"/>
+      <stop offset="100%" stop-color="#0B1738"/>
+    </linearGradient>
+    <linearGradient id="e2ee-b-wall-bevel" x1="234" y1="204" x2="70" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.78"/>
+      <stop offset="50%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#172E6E"/>
+    </linearGradient>
+
+    <!-- Cool Slate-Indigo & Deep Ocean Buffered Fold Shadow Gradients (Zero Pure Black) -->
+    <linearGradient id="e2ee-sh-atop-wide" x1="104" y1="84" x2="76" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A5F" stop-opacity="0.26"/>
+      <stop offset="52%" stop-color="#334155" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="e2ee-sh-atop-crease" x1="101" y1="84" x2="98" y2="45" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A5F" stop-opacity="0.19"/>
+      <stop offset="62%" stop-color="#334155" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.04"/>
+    </linearGradient>
+
+    <linearGradient id="e2ee-sh-bbot-wide" x1="152" y1="172" x2="180" y2="194" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B2559" stop-opacity="0.36"/>
+      <stop offset="52%" stop-color="#0E2E6E" stop-opacity="0.17"/>
+      <stop offset="100%" stop-color="#0E2E6E" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="e2ee-sh-bbot-crease" x1="155" y1="172" x2="158" y2="211" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#081C44" stop-opacity="0.26"/>
+      <stop offset="62%" stop-color="#0B2559" stop-opacity="0.17"/>
+      <stop offset="100%" stop-color="#0B2559" stop-opacity="0.05"/>
+    </linearGradient>
+
+    <linearGradient id="e2ee-sh-aleft-wide" x1="48" y1="126" x2="36" y2="154" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A5F" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#334155" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="e2ee-sh-bright-wide" x1="208" y1="130" x2="220" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B2559" stop-opacity="0.38"/>
+      <stop offset="55%" stop-color="#0E2E6E" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0E2E6E" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Restrained Translucent Light Flow Gradients (Wide Feathered, Zero Hard Lines) -->
+    <linearGradient id="e2ee-flow-a" x1="30" y1="118" x2="178" y2="132" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.48"/>
+      <stop offset="82%" stop-color="#E0F2FE" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="e2ee-flow-b" x1="226" y1="138" x2="78" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.12"/>
+      <stop offset="48%" stop-color="#BAE6FD" stop-opacity="0.46"/>
+      <stop offset="82%" stop-color="#E0F2FE" stop-opacity="0.54"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+    </linearGradient>
+
+    <!-- Subsurface Translucency Bleed & Frosted Fold Refraction Glows -->
+    <radialGradient id="e2ee-sub-blue-on-silver" cx="128" cy="86" r="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.31"/>
+      <stop offset="58%" stop-color="#7DD3FC" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="e2ee-sub-silver-on-blue" cx="128" cy="170" r="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.28"/>
+      <stop offset="58%" stop-color="#BAE6FD" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#E0F2FE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="e2ee-refract-a-top" cx="103" cy="52" r="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#E0F2FE" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="e2ee-refract-b-bot" cx="153" cy="204" r="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#7DD3FC" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#7DD3FC" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Exact Clip Paths for Each Origami Segment -->
+    <clipPath id="e2ee-clip-aback"><path d="M 134.5 181.2 L 114.5 201.2 Q 100.0 215.7 85.5 201.2 L 25.5 141.2 Q 18.0 133.7 18.0 126.0 L 52.0 126.0 L 94.0 168.0 Q 100.0 174.0 106.0 168.0 L 118.5 155.5 Z"/></clipPath>
+    <clipPath id="e2ee-clip-amid"><path d="M 18.0 128.0 Q 18.0 120.5 25.5 113.0 L 85.5 53.0 Q 92.7 45.8 100.0 45.8 L 106.0 48.2 L 106.0 75.5 L 101.9 74.1 L 54.0 122.0 Q 48.0 128.0 38.0 128.0 Z"/></clipPath>
+    <clipPath id="e2ee-clip-aarrow"><path d="M 100.0 45.8 Q 107.3 45.8 114.5 53.0 L 170.4 108.9 Q 172.0 110.5 173.8 108.7 L 175.2 107.3 Q 179.0 103.5 180.0 108.8 L 184.5 135.8 Q 185.5 141.5 179.8 140.5 L 152.8 136.0 Q 147.5 135.0 151.3 131.2 L 152.7 129.8 Q 154.5 128.0 152.9 126.4 L 106.0 79.5 Q 100.2 73.7 99.6 66.0 Q 99.0 55.5 100.0 45.8 Z"/></clipPath>
+    <clipPath id="e2ee-clip-bback"><path d="M 121.5 74.8 L 141.5 54.8 Q 156.0 40.3 170.5 54.8 L 230.5 114.8 Q 238.0 122.3 238.0 130.0 L 204.0 130.0 L 162.0 88.0 Q 156.0 82.0 150.0 88.0 L 137.5 100.5 Z"/></clipPath>
+    <clipPath id="e2ee-clip-bmid"><path d="M 238.0 128.0 Q 238.0 135.5 230.5 143.0 L 170.5 203.0 Q 163.3 210.2 156.0 210.2 L 150.0 207.8 L 150.0 180.5 L 154.1 181.9 L 202.0 134.0 Q 208.0 128.0 218.0 128.0 Z"/></clipPath>
+    <clipPath id="e2ee-clip-barrow"><path d="M 156.0 210.2 Q 148.7 210.2 141.5 203.0 L 85.6 147.1 Q 84.0 145.5 82.2 147.3 L 80.8 148.7 Q 77.0 152.5 76.0 147.2 L 71.5 120.2 Q 70.5 114.5 76.2 115.5 L 103.2 120.0 Q 108.5 121.0 104.7 124.8 L 103.3 126.2 Q 101.5 128.0 103.1 129.6 L 150.0 176.5 Q 155.8 182.3 156.4 190.0 Q 157.0 200.5 156.0 210.2 Z"/></clipPath>
+
+    <!-- Unclipped UserSpaceOnUse Soft Optical Filters (Never Clips Gaussian Edges) -->
+    <filter id="e2ee-flt-drop" filterUnits="userSpaceOnUse" x="-32" y="-32" width="320" height="320">
+      <feDropShadow dx="0" dy="8" stdDeviation="8.5" flood-color="#071226" flood-opacity="0.38"/>
+    </filter>
+    <filter id="e2ee-flt-wide" filterUnits="userSpaceOnUse" x="-32" y="-32" width="320" height="320">
+      <feGaussianBlur stdDeviation="7.6"/>
+    </filter>
+    <filter id="e2ee-flt-crease" filterUnits="userSpaceOnUse" x="-32" y="-32" width="320" height="320">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+    <filter id="e2ee-flt-cross" filterUnits="userSpaceOnUse" x="-32" y="-32" width="320" height="320">
+      <feGaussianBlur stdDeviation="8.4"/>
+    </filter>
+    <filter id="e2ee-flt-flow" filterUnits="userSpaceOnUse" x="-32" y="-32" width="320" height="320">
+      <feGaussianBlur stdDeviation="6.8"/>
+    </filter>
+    <filter id="e2ee-flt-pillow" filterUnits="userSpaceOnUse" x="-32" y="-32" width="320" height="320">
+      <feGaussianBlur stdDeviation="4.8"/>
+    </filter>
+  </defs>
+  <g filter="url(#e2ee-flt-drop)">
+    <!-- Seamless Two-Layer Rounded 3D Extruded Side Walls (Unified Per Ribbon, Zero Inner Wedges) -->
+    <g id="e2ee-depth-outer" transform="translate(2.2 3.4)" opacity="0.84">
+      <path d="M 156.0 210.2 Q 148.7 210.2 141.5 203.0 L 85.6 147.1 Q 84.0 145.5 82.2 147.3 L 80.8 148.7 Q 77.0 152.5 76.0 147.2 L 71.5 120.2 Q 70.5 114.5 76.2 115.5 L 103.2 120.0 Q 108.5 121.0 104.7 124.8 L 103.3 126.2 Q 101.5 128.0 103.1 129.6 L 151.0 177.5 Q 154.8 181.3 158.6 177.5 L 202.0 134.0 Q 205.0 131.0 202.0 128.0 L 162.0 88.0 Q 156.0 82.0 150.0 88.0 L 137.5 100.5 L 121.5 74.8 L 141.5 54.8 Q 156.0 40.3 170.5 54.8 L 230.5 114.8 Q 238.0 122.3 238.0 129.0 Q 238.0 135.5 230.5 143.0 L 170.5 203.0 Q 163.3 210.2 156.0 210.2 Z" fill="url(#e2ee-b-wall-deep)"/>
+      <path d="M 100.0 45.8 Q 107.3 45.8 114.5 53.0 L 170.4 108.9 Q 172.0 110.5 173.8 108.7 L 175.2 107.3 Q 179.0 103.5 180.0 108.8 L 184.5 135.8 Q 185.5 141.5 179.8 140.5 L 152.8 136.0 Q 147.5 135.0 151.3 131.2 L 152.7 129.8 Q 154.5 128.0 152.9 126.4 L 105.0 78.5 Q 101.2 74.7 97.4 78.5 L 54.0 122.0 Q 51.0 125.0 54.0 128.0 L 94.0 168.0 Q 100.0 174.0 106.0 168.0 L 118.5 155.5 L 134.5 181.2 L 114.5 201.2 Q 100.0 215.7 85.5 201.2 L 25.5 141.2 Q 18.0 133.7 18.0 127.0 Q 18.0 120.5 25.5 113.0 L 85.5 53.0 Q 92.7 45.8 100.0 45.8 Z" fill="url(#e2ee-a-wall-deep)"/>
+    </g>
+    <g id="e2ee-depth-bevel" transform="translate(1 1.6)" opacity="0.88">
+      <path d="M 156.0 210.2 Q 148.7 210.2 141.5 203.0 L 85.6 147.1 Q 84.0 145.5 82.2 147.3 L 80.8 148.7 Q 77.0 152.5 76.0 147.2 L 71.5 120.2 Q 70.5 114.5 76.2 115.5 L 103.2 120.0 Q 108.5 121.0 104.7 124.8 L 103.3 126.2 Q 101.5 128.0 103.1 129.6 L 151.0 177.5 Q 154.8 181.3 158.6 177.5 L 202.0 134.0 Q 205.0 131.0 202.0 128.0 L 162.0 88.0 Q 156.0 82.0 150.0 88.0 L 137.5 100.5 L 121.5 74.8 L 141.5 54.8 Q 156.0 40.3 170.5 54.8 L 230.5 114.8 Q 238.0 122.3 238.0 129.0 Q 238.0 135.5 230.5 143.0 L 170.5 203.0 Q 163.3 210.2 156.0 210.2 Z" fill="url(#e2ee-b-wall-bevel)"/>
+      <path d="M 100.0 45.8 Q 107.3 45.8 114.5 53.0 L 170.4 108.9 Q 172.0 110.5 173.8 108.7 L 175.2 107.3 Q 179.0 103.5 180.0 108.8 L 184.5 135.8 Q 185.5 141.5 179.8 140.5 L 152.8 136.0 Q 147.5 135.0 151.3 131.2 L 152.7 129.8 Q 154.5 128.0 152.9 126.4 L 105.0 78.5 Q 101.2 74.7 97.4 78.5 L 54.0 122.0 Q 51.0 125.0 54.0 128.0 L 94.0 168.0 Q 100.0 174.0 106.0 168.0 L 118.5 155.5 L 134.5 181.2 L 114.5 201.2 Q 100.0 215.7 85.5 201.2 L 25.5 141.2 Q 18.0 133.7 18.0 127.0 Q 18.0 120.5 25.5 113.0 L 85.5 53.0 Q 92.7 45.8 100.0 45.8 Z" fill="url(#e2ee-a-wall-bevel)"/>
+    </g>
+
+    <!-- Back Segments (Tucked Under Interlocking Crossings) -->
+    <path d="M 134.5 181.2 L 114.5 201.2 Q 100.0 215.7 85.5 201.2 L 25.5 141.2 Q 18.0 133.7 18.0 126.0 L 52.0 126.0 L 94.0 168.0 Q 100.0 174.0 106.0 168.0 L 118.5 155.5 Z" fill="url(#e2ee-a-back)"/>
+    <path d="M 121.5 74.8 L 141.5 54.8 Q 156.0 40.3 170.5 54.8 L 230.5 114.8 Q 238.0 122.3 238.0 130.0 L 204.0 130.0 L 162.0 88.0 Q 156.0 82.0 150.0 88.0 L 137.5 100.5 Z" fill="url(#e2ee-b-back)"/>
+
+    <!-- Clipped Dual-Layer Buffered Shadows & Translucent Flow on Back Segments -->
+    <g clip-path="url(#e2ee-clip-aback)">
+      <path d="M 32.0 137.0 L 89.0 194.0 Q 98.0 203.0 109.0 196.0 L 119.0 186.0 L 111.0 178.0 Q 100.0 188.0 90.0 178.0 L 42.0 130.0 Z" fill="url(#e2ee-flow-a)" opacity="0.52" filter="url(#e2ee-flt-flow)"/>
+      <!-- Left fold wide buffered + soft close shadow -->
+      <path d="M 6.0 116.0 L 88.0 116.0 L 88.0 156.0 Q 52.0 150.0 28.0 144.0 Q 14.0 140.0 6.0 135.0 Z" fill="url(#e2ee-sh-aleft-wide)" filter="url(#e2ee-flt-wide)"/>
+      <path d="M 10.0 121.0 L 78.0 121.0 L 78.0 138.0 Q 48.0 135.5 24.0 132.5 L 10.0 131.0 Z" fill="#1E3A5F" fill-opacity="0.19" filter="url(#e2ee-flt-crease)"/>
+      <!-- Bottom crossover wide buffered + soft close shadow cast by B-Arrow -->
+      <path d="M 164.0 198.0 L 112.0 146.0 Q 98.0 146.0 92.0 156.0 L 146.0 214.0 Z" fill="#0D2859" fill-opacity="0.3" filter="url(#e2ee-flt-cross)"/>
+      <path d="M 156.0 196.0 L 114.0 154.0 L 103.5 164.5 L 145.5 206.5 Z" fill="#0B224D" fill-opacity="0.22" filter="url(#e2ee-flt-crease)"/>
+    </g>
+    <g clip-path="url(#e2ee-clip-bback)">
+      <path d="M 224.0 119.0 L 167.0 62.0 Q 158.0 53.0 147.0 60.0 L 137.0 70.0 L 145.0 78.0 Q 156.0 68.0 166.0 78.0 L 214.0 126.0 Z" fill="url(#e2ee-flow-b)" opacity="0.48" filter="url(#e2ee-flt-flow)"/>
+      <!-- Right fold wide buffered + soft close shadow -->
+      <path d="M 250.0 140.0 L 168.0 140.0 L 168.0 100.0 Q 204.0 106.0 228.0 112.0 Q 242.0 116.0 250.0 121.0 Z" fill="url(#e2ee-sh-bright-wide)" filter="url(#e2ee-flt-wide)"/>
+      <path d="M 246.0 135.0 L 178.0 135.0 L 178.0 118.0 Q 208.0 120.5 232.0 123.5 L 246.0 125.0 Z" fill="#081C44" fill-opacity="0.26" filter="url(#e2ee-flt-crease)"/>
+      <!-- Top crossover wide buffered + soft close shadow cast by A-Arrow -->
+      <path d="M 92.0 58.0 L 144.0 110.0 Q 158.0 110.0 164.0 100.0 L 110.0 42.0 Z" fill="#07193D" fill-opacity="0.38" filter="url(#e2ee-flt-cross)"/>
+      <path d="M 100.0 60.0 L 142.0 102.0 L 152.5 91.5 L 110.5 49.5 Z" fill="#061433" fill-opacity="0.26" filter="url(#e2ee-flt-crease)"/>
+    </g>
+
+    <!-- Mid Ascending / Descending Segments (Exact G1 Continuous Apex Curves) -->
+    <path d="M 18.0 128.0 Q 18.0 120.5 25.5 113.0 L 85.5 53.0 Q 92.7 45.8 100.0 45.8 L 106.0 48.2 L 106.0 75.5 L 101.9 74.1 L 54.0 122.0 Q 48.0 128.0 38.0 128.0 Z" fill="url(#e2ee-a-mid)"/>
+    <path d="M 238.0 128.0 Q 238.0 135.5 230.5 143.0 L 170.5 203.0 Q 163.3 210.2 156.0 210.2 L 150.0 207.8 L 150.0 180.5 L 154.1 181.9 L 202.0 134.0 Q 208.0 128.0 218.0 128.0 Z" fill="url(#e2ee-b-mid)"/>
+
+    <!-- Clipped Pillow Soft Light, Translucent Flow & Zero-Cutoff Dual-Layer Fold Shadows on Mid Segments -->
+    <g clip-path="url(#e2ee-clip-amid)">
+      <path d="M 26.0 123.0 Q 32.0 114.0 44.0 102.0 L 87.0 59.0 Q 94.0 52.0 100.0 52.0 L 100.0 65.0 Q 95.0 65.0 89.0 71.0 L 47.0 113.0 Q 38.0 122.0 30.0 125.0 Z" fill="url(#e2ee-flow-a)" filter="url(#e2ee-flt-flow)"/>
+      <path d="M 22.0 119.0 L 86.0 55.0 Q 93.0 48.0 101.0 48.0 L 101.0 56.0 Q 94.0 56.5 88.0 62.5 L 28.0 122.5 Z" fill="#FFFFFF" fill-opacity="0.48" filter="url(#e2ee-flt-pillow)"/>
+      <!-- Top fold dual-layer buffered shadow (wraps far past inner edge, zero horizontal cutoff) -->
+      <path d="M 116.0 30.0 L 116.0 124.0 L 72.0 124.0 Q 79.0 82.0 87.0 54.0 Q 91.5 39.0 98.0 30.0 Z" fill="url(#e2ee-sh-atop-wide)" filter="url(#e2ee-flt-wide)"/>
+      <path d="M 112.0 38.0 L 112.0 116.0 L 92.0 116.0 Q 95.5 82.0 96.5 63.0 Q 97.5 48.0 100.5 38.0 Z" fill="url(#e2ee-sh-atop-crease)" filter="url(#e2ee-flt-crease)"/>
+    </g>
+    <g clip-path="url(#e2ee-clip-bmid)">
+      <path d="M 230.0 133.0 Q 224.0 142.0 212.0 154.0 L 169.0 197.0 Q 162.0 204.0 156.0 204.0 L 156.0 191.0 Q 161.0 191.0 167.0 185.0 L 209.0 143.0 Q 218.0 134.0 226.0 131.0 Z" fill="url(#e2ee-flow-b)" filter="url(#e2ee-flt-flow)"/>
+      <path d="M 234.0 137.0 L 170.0 201.0 Q 163.0 208.0 155.0 208.0 L 155.0 200.0 Q 162.0 199.5 168.0 193.5 L 228.0 133.5 Z" fill="#E0F2FE" fill-opacity="0.38" filter="url(#e2ee-flt-pillow)"/>
+      <!-- Bottom fold dual-layer buffered shadow (exact 180° mirror, zero horizontal cutoff) -->
+      <path d="M 140.0 226.0 L 140.0 132.0 L 184.0 132.0 Q 177.0 174.0 169.0 202.0 Q 164.5 217.0 158.0 226.0 Z" fill="url(#e2ee-sh-bbot-wide)" filter="url(#e2ee-flt-wide)"/>
+      <path d="M 144.0 218.0 L 144.0 140.0 L 164.0 140.0 Q 160.5 174.0 159.5 193.0 Q 158.5 208.0 155.5 218.0 Z" fill="url(#e2ee-sh-bbot-crease)" filter="url(#e2ee-flt-crease)"/>
+    </g>
+
+    <!-- Top-Layer Directional Arrow Segments (↘ and ↖) -->
+    <path d="M 100.0 45.8 Q 107.3 45.8 114.5 53.0 L 170.4 108.9 Q 172.0 110.5 173.8 108.7 L 175.2 107.3 Q 179.0 103.5 180.0 108.8 L 184.5 135.8 Q 185.5 141.5 179.8 140.5 L 152.8 136.0 Q 147.5 135.0 151.3 131.2 L 152.7 129.8 Q 154.5 128.0 152.9 126.4 L 106.0 79.5 Q 100.2 73.7 99.6 66.0 Q 99.0 55.5 100.0 45.8 Z" fill="url(#e2ee-a-arrow)"/>
+    <path d="M 156.0 210.2 Q 148.7 210.2 141.5 203.0 L 85.6 147.1 Q 84.0 145.5 82.2 147.3 L 80.8 148.7 Q 77.0 152.5 76.0 147.2 L 71.5 120.2 Q 70.5 114.5 76.2 115.5 L 103.2 120.0 Q 108.5 121.0 104.7 124.8 L 103.3 126.2 Q 101.5 128.0 103.1 129.6 L 150.0 176.5 Q 155.8 182.3 156.4 190.0 Q 157.0 200.5 156.0 210.2 Z" fill="url(#e2ee-b-arrow)"/>
+
+    <!-- Clipped Directional Translucent Flow, Pillow Soft Volume & Subsurface Bleed on Arrows -->
+    <g clip-path="url(#e2ee-clip-aarrow)">
+      <!-- Subtle cyan-blue subsurface bleed from Ribbon B passing underneath -->
+      <circle cx="128" cy="86" r="34" fill="url(#e2ee-sub-blue-on-silver)" filter="url(#e2ee-flt-cross)"/>
+      <!-- Directional ice-white translucent flow gliding toward arrow tip ↘ -->
+      <path d="M 101.0 51.0 Q 108.0 51.5 115.0 58.5 L 166.0 109.5 Q 174.0 117.5 178.0 132.0 Q 166.0 129.0 157.0 120.0 L 109.0 72.0 Q 102.0 65.0 101.0 51.0 Z" fill="url(#e2ee-flow-a)" filter="url(#e2ee-flt-flow)"/>
+      <path d="M 100.0 48.0 Q 107.0 48.0 114.0 55.0 L 169.0 110.0 L 162.0 115.0 L 109.0 62.0 Q 104.0 57.0 100.0 56.0 Z" fill="#FFFFFF" fill-opacity="0.48" filter="url(#e2ee-flt-pillow)"/>
+      <!-- Whisper-soft frosted refraction at lit top fold -->
+      <circle cx="103" cy="52" r="24" fill="url(#e2ee-refract-a-top)" filter="url(#e2ee-flt-pillow)"/>
+    </g>
+    <g clip-path="url(#e2ee-clip-barrow)">
+      <!-- Subtle silver-ice subsurface bounce from Ribbon A passing underneath -->
+      <circle cx="128" cy="170" r="34" fill="url(#e2ee-sub-silver-on-blue)" filter="url(#e2ee-flt-cross)"/>
+      <!-- Directional sky-azure translucent flow gliding toward return arrow tip ↖ -->
+      <path d="M 155.0 205.0 Q 148.0 204.5 141.0 197.5 L 90.0 146.5 Q 82.0 138.5 78.0 124.0 Q 90.0 127.0 99.0 136.0 L 147.0 184.0 Q 154.0 191.0 155.0 205.0 Z" fill="url(#e2ee-flow-b)" filter="url(#e2ee-flt-flow)"/>
+      <path d="M 156.0 208.0 Q 149.0 208.0 142.0 201.0 L 87.0 146.0 L 94.0 141.0 L 147.0 194.0 Q 152.0 199.0 156.0 200.0 Z" fill="#E0F2FE" fill-opacity="0.38" filter="url(#e2ee-flt-pillow)"/>
+      <!-- Whisper-soft frosted refraction at bottom fold -->
+      <circle cx="153" cy="204" r="24" fill="url(#e2ee-refract-b-bot)" filter="url(#e2ee-flt-pillow)"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,181 @@
+package room
+
+import (
+	"context"
+	"io"
+	"testing"
+	"time"
+
+	"livedrop/server/internal/config"
+	"livedrop/server/internal/errs"
+	"livedrop/server/internal/logger"
+)
+
+type mockConn struct {
+	closed bool
+}
+
+func (m *mockConn) SendText(_ context.Context, _ []byte) error   { return nil }
+func (m *mockConn) SendBinary(_ context.Context, _ []byte) error { return nil }
+func (m *mockConn) Close(_ int, _ string) error {
+	m.closed = true
+	return nil
+}
+
+func newTestManager() *Manager {
+	cfg := config.RoomConfig{
+		MaxRooms:         100,
+		MaxRoomsPerIP:    3,
+		WaitPeerTimeout:  10 * time.Minute,
+		HeartbeatTimeout: 60 * time.Second,
+		MaxTTL:           6 * time.Hour,
+		GracePeriod:      20 * time.Second,
+		MaxMACFailures:   5,
+		BlacklistTTL:     6 * time.Hour,
+	}
+	relayCfg := config.RelayConfig{
+		Enabled:          true,
+		MaxFrameBytes:    2 * 1024 * 1024,
+		RoomRateBytesSec: 10 * 1024 * 1024,
+		RoomMaxFramesSec: 60,
+		RoomQuotaBytes:   500 * 1024 * 1024,
+	}
+	log := logger.NewWithWriter(config.LogConfig{Level: "error"}, io.Discard)
+	return NewManager(cfg, relayCfg, log)
+}
+
+func TestJoinTwoPeerLockAndBlacklist(t *testing.T) {
+	mgr := newTestManager()
+	roomID := "0123456789abcdef0123456789abcdef"
+
+	res1, err1 := mgr.Join(roomID, "10.0.0.1", "", &mockConn{})
+	if err1 != nil || res1.PeerCount != 1 {
+		t.Fatalf("expected peer 1 join success, got %v", err1)
+	}
+
+	res2, err2 := mgr.Join(roomID, "10.0.0.2", "", &mockConn{})
+	if err2 != nil || res2.PeerCount != 2 {
+		t.Fatalf("expected peer 2 join success, got %v", err2)
+	}
+
+	_, err3 := mgr.Join(roomID, "10.0.0.3", "", &mockConn{})
+	if err3 == nil || err3.Code != errs.ErrRoomFull {
+		t.Fatalf("expected ERR_ROOM_FULL for 3rd peer, got %v", err3)
+	}
+
+	mgr.Leave(roomID, res1.Peer.Slot, res1.Peer.ID)
+	mgr.Leave(roomID, res2.Peer.Slot, res2.Peer.ID)
+	mgr.GC(time.Now().Add(25 * time.Second))
+
+	if !mgr.IsBlacklisted(roomID) {
+		t.Fatalf("expected room to be blacklisted after ready session closes")
+	}
+
+	_, err4 := mgr.Join(roomID, "10.0.0.1", "", &mockConn{})
+	if err4 == nil || err4.Code != errs.ErrRoomBlacklisted {
+		t.Fatalf("expected ERR_ROOM_BLACKLISTED, got %v", err4)
+	}
+}
+
+func TestMaxRoomsPerIP(t *testing.T) {
+	mgr := newTestManager()
+	prefix := "2001:db8:1:2::/64"
+
+	for i := 0; i < 3; i++ {
+		id := "0123456789abcdef0123456789abcde" + string(rune('0'+i))
+		if _, err := mgr.Join(id, prefix, "", &mockConn{}); err != nil {
+			t.Fatalf("expected room %d join success, got %v", i, err)
+		}
+	}
+
+	_, err := mgr.Join("0123456789abcdef0123456789abcdef", prefix, "", &mockConn{})
+	if err == nil || err.Code != errs.ErrMaxRoomsPerIP {
+		t.Fatalf("expected ERR_MAX_ROOMS_PER_IP, got %v", err)
+	}
+}
+
+func TestLeaveDissolvesPairedRoomImmediately(t *testing.T) {
+	mgr := newTestManager()
+	roomID := "fedcba9876543210fedcba9876543210"
+
+	res1, _ := mgr.Join(roomID, "10.0.0.1", "", &mockConn{})
+	res2, _ := mgr.Join(roomID, "10.0.0.2", "", &mockConn{})
+
+	remaining, dissolved := mgr.Leave(roomID, res2.Peer.Slot, res2.Peer.ID)
+	if !dissolved || remaining == nil || remaining.ID != res1.Peer.ID {
+		t.Fatalf("expected immediate dissolve notifying remaining peer, got remaining=%v dissolved=%v", remaining, dissolved)
+	}
+
+	if mgr.ActiveRoomCount() != 0 {
+		t.Fatalf("expected dissolved room count 0, got %d", mgr.ActiveRoomCount())
+	}
+
+	if !mgr.IsBlacklisted(roomID) {
+		t.Fatalf("expected dissolved paired room to be blacklisted immediately")
+	}
+
+	_, rejoinErr := mgr.Join(roomID, "10.0.0.2", res2.Peer.Slot, &mockConn{})
+	if rejoinErr == nil || rejoinErr.Code != errs.ErrRoomBlacklisted {
+		t.Fatalf("expected ERR_ROOM_BLACKLISTED on rejoin attempt, got %v", rejoinErr)
+	}
+}
+
+func TestMACFailureDestroysRoom(t *testing.T) {
+	mgr := newTestManager()
+	roomID := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+	res1, _ := mgr.Join(roomID, "10.0.0.1", "", &mockConn{})
+	for i := 0; i < 5; i++ {
+		c := &mockConn{}
+		_, _ = mgr.Join(roomID, "10.0.0.2", "", c)
+		destroyed, kicked := mgr.ReportMACFailure(roomID, res1.Peer.Slot)
+		if kicked == nil {
+			t.Fatalf("expected peer to be kicked on failure %d", i)
+		}
+		if i < 4 && destroyed {
+			t.Fatalf("room destroyed too early at %d", i)
+		}
+		if i == 4 && !destroyed {
+			t.Fatalf("expected room destroyed on 5th MAC failure")
+		}
+	}
+}
+
+func TestMarkVerifyReadyBarrier(t *testing.T) {
+	mgr := newTestManager()
+	roomID := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+	res1, _ := mgr.Join(roomID, "10.0.0.1", "", &mockConn{})
+	res2, _ := mgr.Join(roomID, "10.0.0.2", "", &mockConn{})
+
+	if peers := mgr.MarkVerifyReady(roomID, res1.Peer.Slot, res1.Peer.ID); peers != nil {
+		t.Fatalf("expected nil before second peer is ready")
+	}
+
+	if peers := mgr.MarkVerifyReady(roomID, res2.Peer.Slot, res2.Peer.ID); len(peers) != 2 {
+		t.Fatalf("expected 2 peers released when both ready, got %d", len(peers))
+	}
+
+	if peers := mgr.MarkVerifyReady(roomID, res1.Peer.Slot, res1.Peer.ID); peers != nil {
+		t.Fatalf("expected barrier to reset after releasing both peers")
+	}
+}
+
+func TestDissolveNotifiesOtherPeer(t *testing.T) {
+	mgr := newTestManager()
+	roomID := "cccccccccccccccccccccccccccccccc"
+
+	res1, _ := mgr.Join(roomID, "10.0.0.1", "", &mockConn{})
+	res2, _ := mgr.Join(roomID, "10.0.0.2", "", &mockConn{})
+
+	other := mgr.Dissolve(roomID, res1.Peer.Slot, res1.Peer.ID)
+	if other == nil || other.ID != res2.Peer.ID {
+		t.Fatalf("expected peer 2 returned on dissolve, got %v", other)
+	}
+	if mgr.ActiveRoomCount() != 0 {
+		t.Fatalf("expected 0 active rooms after dissolve, got %d", mgr.ActiveRoomCount())
+	}
+	if !mgr.IsBlacklisted(roomID) {
+		t.Fatalf("expected dissolved room to be blacklisted")
+	}
+}
