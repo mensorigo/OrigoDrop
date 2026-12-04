@@ -1,16 +1,20 @@
-import gsap from "gsap";
 import { ChevronRight, LogOut, Wifi, Zap } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { RoomState, TransportState } from "@/types/protocol";
+import { appConfig } from "@/config/app.config";
+import { useSidebarMorph } from "@/hooks/useSidebarMorph";
+import { formatBytes } from "@/lib/format";
+import type { ChatItem, RoomState, TransportState } from "@/types/protocol";
 
 export interface RoomSidebarProps {
   roomState: RoomState;
   transportState: TransportState;
   sasCode: string | null;
   createdAt: number | null;
+  messages: ChatItem[];
+  getTransferMemoryBytes: () => number;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   onLeave: () => void;
@@ -31,17 +35,32 @@ function formatCreatedAt(ts: number): string {
   });
 }
 
-interface MorphSnapshot {
-  w: number;
-  h: number;
-  radius: number;
-  headerH: number;
-  metaW: number;
-  metaOpacity: number;
-  bodyH: number;
-  bodyOpacity: number;
-  bodyY: number;
-  chevronRot: number;
+function formatElapsed(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function estimateMessagesBytes(items: ChatItem[]): number {
+  let bytes = 0;
+  for (const item of items) {
+    bytes += 128;
+    if (item.kind === "text") {
+      bytes += item.text.length * 2;
+    } else if (item.kind === "image") {
+      bytes += item.size + item.name.length * 2;
+    } else {
+      bytes += item.name.length * 2;
+      if (item.thumbnail) {
+        bytes += item.thumbnail.length;
+      }
+    }
+  }
+  return bytes;
 }
 
 export function RoomSidebar({
@@ -49,188 +68,43 @@ export function RoomSidebar({
   transportState,
   sasCode,
   createdAt,
+  messages,
+  getTransferMemoryBytes,
   collapsed,
   onToggleCollapsed,
   onLeave,
 }: RoomSidebarProps) {
   const { t } = useTranslation();
-  const panelRef = useRef<HTMLElement | null>(null);
-  const headerRef = useRef<HTMLButtonElement | null>(null);
-  const metaRef = useRef<HTMLSpanElement | null>(null);
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-  const chevronRef = useRef<SVGSVGElement | null>(null);
-  const prevRef = useRef<MorphSnapshot | null>(null);
-  const tlRef = useRef<gsap.core.Timeline | null>(null);
-  const mountedRef = useRef(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [transferMemBytes, setTransferMemBytes] = useState(() => getTransferMemoryBytes());
+  const { panelRef, headerRef, metaRef, bodyRef, chevronRef, captureSnapshot } =
+    useSidebarMorph(collapsed);
 
   const handleToggle = () => {
-    const el = panelRef.current;
-    const header = headerRef.current;
-    const meta = metaRef.current;
-    const body = bodyRef.current;
-    const chevron = chevronRef.current;
-    if (el && header && meta && body && chevron) {
-      const elStyle = getComputedStyle(el);
-      const parsedRadius = parseFloat(elStyle.borderTopLeftRadius);
-      const chevronRot = Number(gsap.getProperty(chevron, "rotation")) || 0;
-      const bodyY = Number(gsap.getProperty(body, "y")) || 0;
-      prevRef.current = {
-        w: el.offsetWidth,
-        h: el.offsetHeight,
-        radius: Number.isFinite(parsedRadius) ? parsedRadius : collapsed ? 20 : 24,
-        headerH: header.offsetHeight,
-        metaW: meta.offsetWidth,
-        metaOpacity: parseFloat(getComputedStyle(meta).opacity) || 0,
-        bodyH: body.offsetHeight,
-        bodyOpacity: parseFloat(getComputedStyle(body).opacity) || 0,
-        bodyY,
-        chevronRot,
-      };
-    }
+    captureSnapshot();
     onToggleCollapsed();
   };
 
-  useLayoutEffect(() => {
-    const el = panelRef.current;
-    const header = headerRef.current;
-    const meta = metaRef.current;
-    const body = bodyRef.current;
-    const chevron = chevronRef.current;
-    if (!el || !header || !meta || !body || !chevron) return;
+  useEffect(() => {
+    if (collapsed) return;
+    const tick = () => {
+      setNowMs(Date.now());
+      setTransferMemBytes(getTransferMemoryBytes());
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [collapsed, getTransferMemoryBytes]);
 
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      gsap.set(chevron, { rotation: collapsed ? 0 : 180 });
-      return;
-    }
-
-    const from = prevRef.current;
-    prevRef.current = null;
-
-    tlRef.current?.kill();
-    tlRef.current = null;
-    gsap.set([el, header, meta, body, chevron], {
-      clearProps:
-        "width,height,borderRadius,bottom,top,left,position,opacity,visibility,transform",
-    });
-
-    if (!from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      gsap.set(chevron, { rotation: collapsed ? 0 : 180 });
-      return;
-    }
-
-    const targetW = el.offsetWidth;
-    const targetH = el.offsetHeight;
-    const targetHeaderH = header.offsetHeight;
-    const targetMetaW = meta.offsetWidth;
-    const targetBodyH = body.offsetHeight;
-    const toRadius = collapsed ? 20 : 24;
-    const toChevronRot = collapsed ? 0 : 180;
-
-    const tl = gsap.timeline({
-      onComplete: () => {
-        gsap.set([el, header, meta, body], {
-          clearProps:
-            "width,height,borderRadius,bottom,top,left,position,opacity,visibility,transform",
-        });
-        gsap.set(chevron, { rotation: toChevronRot });
-        tlRef.current = null;
-      },
-    });
-    tlRef.current = tl;
-
-    tl.fromTo(
-      el,
-      {
-        width: from.w,
-        height: from.h,
-        borderRadius: from.radius,
-        bottom: "auto",
-      },
-      {
-        width: targetW,
-        height: targetH,
-        borderRadius: toRadius,
-        duration: 0.34,
-        ease: "power3.out",
-      },
-      0,
-    );
-
-    tl.fromTo(
-      header,
-      { height: from.headerH },
-      { height: targetHeaderH, duration: 0.34, ease: "power3.out" },
-      0,
-    );
-
-    tl.fromTo(
-      chevron,
-      { rotation: from.chevronRot },
-      { rotation: toChevronRot, duration: 0.34, ease: "power3.out" },
-      0,
-    );
-
-    if (collapsed) {
-      tl.fromTo(
-        meta,
-        { width: from.metaW, opacity: from.metaOpacity },
-        { width: targetMetaW, opacity: 1, duration: 0.22, ease: "power2.out" },
-        0.11,
-      );
-
-      if (from.bodyH > 0 && from.bodyOpacity > 0.01) {
-        tl.fromTo(
-          body,
-          {
-            position: "absolute",
-            left: 0,
-            top: from.headerH,
-            width: from.w,
-            height: from.bodyH,
-            autoAlpha: from.bodyOpacity,
-            y: from.bodyY,
-          },
-          {
-            autoAlpha: 0,
-            y: -8,
-            duration: 0.14,
-            ease: "power2.out",
-          },
-          0,
-        );
-      }
-    } else {
-      if (from.metaW > 0 || from.metaOpacity > 0.01) {
-        tl.fromTo(
-          meta,
-          { width: from.metaW, opacity: from.metaOpacity },
-          { width: 0, opacity: 0, duration: 0.12, ease: "power2.out" },
-          0,
-        );
-      }
-
-      tl.fromTo(
-        body,
-        {
-          position: "absolute",
-          left: 0,
-          top: targetHeaderH,
-          width: targetW,
-          height: targetBodyH,
-          opacity: from.bodyOpacity,
-          y: from.bodyOpacity > 0.01 ? from.bodyY : -10,
-        },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.24,
-          ease: "power3.out",
-        },
-        0.07,
-      );
-    }
-  }, [collapsed]);
+  const elapsedSec = createdAt !== null ? Math.max(0, Math.floor((nowMs - createdAt) / 1000)) : 0;
+  const sessionMemoryBytes = transferMemBytes + estimateMessagesBytes(messages);
+  const memoryPercent = Math.min(
+    100,
+    appConfig.sessionMemoryMaxBytes > 0
+      ? (sessionMemoryBytes / appConfig.sessionMemoryMaxBytes) * 100
+      : 0,
+  );
+  const memoryBarWidth = sessionMemoryBytes > 0 ? Math.max(2, memoryPercent) : 0;
 
   const statusDotClass =
     roomState === "ready"
@@ -297,15 +171,12 @@ export function RoomSidebar({
           aria-hidden={collapsed}
           className={
             collapsed
-              ? "pointer-events-none invisible absolute left-0 top-12 flex w-[280px] flex-col gap-3.5 px-4 pb-4 opacity-0"
-              : "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pb-4"
+              ? "pointer-events-none invisible absolute left-0 top-12 flex w-[280px] flex-col gap-3 px-3.5 pb-3.5 opacity-0"
+              : "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 pb-3.5"
           }
         >
-          <div className="surface-well flex flex-col gap-3 rounded-2xl px-3.5 py-3.5">
-            <p className="text-[11px] font-semibold tracking-wide text-muted-foreground">
-              {t("room.sessionSection")}
-            </p>
-            <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="surface-well flex flex-col divide-y divide-slate-900/[0.06] rounded-2xl px-3.5 py-1 dark:divide-white/[0.06]">
+            <div className="flex items-center justify-between gap-2 py-2.5 text-xs">
               <span className="text-muted-foreground">{t("room.transportMode")}</span>
               <Badge variant={transportBadgeVariant} className="px-2.5 py-0.5 text-[11px]">
                 {transportState === "p2p_connected" ? (
@@ -316,26 +187,68 @@ export function RoomSidebar({
                 <span>{t(`status.${transportState}`)}</span>
               </Badge>
             </div>
-            <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center justify-between gap-2 py-2.5 text-xs">
               <span className="text-muted-foreground">{t("room.cipherLabel")}</span>
-              <span className="font-mono text-[11px] font-semibold">AES-256-GCM</span>
+              <span className="font-mono text-[11px] font-semibold text-foreground/90">
+                AES-256-GCM
+              </span>
             </div>
             {sasCode && (
-              <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center justify-between gap-2 py-2.5 text-xs">
                 <span className="text-muted-foreground">{t("notice.sasOptionalLabel")}</span>
-                <span className="rounded-lg bg-slate-900/[0.07] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-foreground dark:bg-white/[0.1] dark:text-foreground">
+                <span className="rounded-lg bg-slate-900/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-widest text-foreground dark:bg-white/[0.09]">
                   {sasCode}
                 </span>
               </div>
             )}
+          </div>
+
+          <div className="flex flex-col gap-2">
             {createdAt !== null && (
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-muted-foreground">{t("room.createdAt")}</span>
-                <span className="font-mono text-[11px] font-medium tabular-nums text-foreground/90">
-                  {formatCreatedAt(createdAt)}
-                </span>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="surface-well flex flex-col gap-1 rounded-2xl px-3 py-2.5">
+                  <span className="text-[10px] font-medium text-muted-foreground">
+                    {t("room.createdAt")}
+                  </span>
+                  <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                    {formatCreatedAt(createdAt)}
+                  </span>
+                </div>
+                <div className="surface-well flex flex-col gap-1 rounded-2xl px-3 py-2.5">
+                  <span className="text-[10px] font-medium text-muted-foreground">
+                    {t("room.elapsedTime")}
+                  </span>
+                  <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                    {formatElapsed(elapsedSec)}
+                  </span>
+                </div>
               </div>
             )}
+
+            <div className="surface-well flex flex-col gap-2 rounded-2xl px-3.5 py-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  {t("room.sessionMemory")}
+                </span>
+                <span className="font-mono text-[11px] font-semibold tabular-nums text-foreground/90">
+                  {formatBytes(sessionMemoryBytes)}
+                  <span className="font-normal text-muted-foreground">
+                    {" "}
+                    / {formatBytes(appConfig.sessionMemoryMaxBytes)}
+                  </span>
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.08]">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-300 ease-out ${
+                    memoryPercent > 75
+                      ? "bg-amber-500"
+                      : "bg-gradient-to-r from-[#5B6CFF] to-[#6E56CF]"
+                  }`}
+                  style={{ width: `${memoryBarWidth}%` }}
+                />
+              </div>
+            </div>
           </div>
 
           <Button

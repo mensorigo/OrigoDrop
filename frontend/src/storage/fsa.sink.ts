@@ -7,7 +7,10 @@ export class FileSystemAccessSink implements FileSink {
   private written = 0;
   private readonly pending = new Map<number, Uint8Array>();
 
-  private constructor(private readonly writable: FileSystemWritableFileStream) {}
+  private constructor(
+    private readonly writable: FileSystemWritableFileStream,
+    readonly savedName: string,
+  ) {}
 
   static async create(suggestedName: string): Promise<FileSystemAccessSink> {
     const picker = (window as SavePickerWindow).showSaveFilePicker;
@@ -16,7 +19,30 @@ export class FileSystemAccessSink implements FileSink {
     }
     const handle = await picker({ suggestedName: sanitizeFilename(suggestedName) });
     const writable = await handle.createWritable();
-    return new FileSystemAccessSink(writable);
+    return new FileSystemAccessSink(writable, handle.name);
+  }
+
+  static async createInDirectory(
+    dir: FileSystemDirectoryHandle,
+    suggestedName: string,
+    usedNames?: Set<string>,
+  ): Promise<FileSystemAccessSink> {
+    const baseName = sanitizeFilename(suggestedName);
+    let finalName = baseName;
+    if (usedNames) {
+      const dotIdx = baseName.lastIndexOf(".");
+      const stem = dotIdx > 0 ? baseName.slice(0, dotIdx) : baseName;
+      const ext = dotIdx > 0 ? baseName.slice(dotIdx) : "";
+      let counter = 1;
+      while (usedNames.has(finalName.toLowerCase())) {
+        finalName = `${stem} (${counter})${ext}`;
+        counter += 1;
+      }
+      usedNames.add(finalName.toLowerCase());
+    }
+    const handle = await dir.getFileHandle(finalName, { create: true });
+    const writable = await handle.createWritable();
+    return new FileSystemAccessSink(writable, finalName);
   }
 
   async writeChunk(seq: number, data: Uint8Array): Promise<void> {

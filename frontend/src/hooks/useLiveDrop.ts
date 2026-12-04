@@ -9,7 +9,7 @@ import {
 import { AppError, normalizeError, type ErrorCode } from "@/errors/appError";
 import { reportTransferStat } from "@/hooks/useSiteStats";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { FileTransferEngine } from "@/transfer/fileTransferEngine";
+import { FileTransferEngine, type SaveResultNotice } from "@/transfer/fileTransferEngine";
 import { RoomSession } from "@/transport/roomSession";
 import type { ChatItem, EntryMode, RoomState, TransportState } from "@/types/protocol";
 
@@ -23,6 +23,7 @@ export interface UseLiveDropResult {
   verifySynced: boolean;
   messages: ChatItem[];
   lastError: AppError | null;
+  lastSaveResult: SaveResultNotice | null;
   createRoom: () => Promise<void>;
   joinWithInput: (rawInput: string) => Promise<void>;
   leaveRoom: () => void;
@@ -30,10 +31,12 @@ export interface UseLiveDropResult {
   signalVerifyReady: () => void;
   abortHandshakeTimeout: () => void;
   sendText: (text: string) => Promise<void>;
-  sendImageFile: (file: File) => Promise<void>;
   sendFile: (file: File) => Promise<void>;
   acceptOfferedFile: (fileId: string) => Promise<void>;
+  acceptOfferedFiles: (fileIds: string[]) => Promise<void>;
+  deleteMessage: (id: string) => void;
   markMessagesRead: (ids: string[]) => void;
+  getTransferMemoryBytes: () => number;
 }
 
 export function useLiveDrop(): UseLiveDropResult {
@@ -46,6 +49,7 @@ export function useLiveDrop(): UseLiveDropResult {
   const [verifySynced, setVerifySynced] = useState(false);
   const [messages, setMessages] = useState<ChatItem[]>([]);
   const [lastError, setLastError] = useState<AppError | null>(null);
+  const [lastSaveResult, setLastSaveResult] = useState<SaveResultNotice | null>(null);
 
   const { acquire: acquireWakeLock, release: releaseWakeLock } = useWakeLock();
   const sessionRef = useRef<RoomSession | null>(null);
@@ -107,6 +111,7 @@ export function useLiveDrop(): UseLiveDropResult {
         );
       },
       onTransferBytes: (bytes) => void reportTransferStat(bytes),
+      onSaveResult: setLastSaveResult,
       onError: setLastError,
     });
   }
@@ -171,16 +176,25 @@ export function useLiveDrop(): UseLiveDropResult {
     await transferRef.current?.sendText(text);
   }, []);
 
-  const sendImageFile = useCallback(async (file: File) => {
-    await transferRef.current?.sendImageFile(file);
-  }, []);
-
   const sendFile = useCallback(async (file: File) => {
     await transferRef.current?.sendFile(file);
   }, []);
 
   const acceptOfferedFile = useCallback(async (fileId: string) => {
     await transferRef.current?.acceptOfferedFile(fileId);
+  }, []);
+
+  const acceptOfferedFiles = useCallback(async (fileIds: string[]) => {
+    await transferRef.current?.acceptOfferedFiles(fileIds);
+  }, []);
+
+  const deleteMessage = useCallback((id: string) => {
+    transferRef.current?.discardFile(id);
+    setMessages((prev) => prev.filter((m) => m.id !== id));
+  }, []);
+
+  const getTransferMemoryBytes = useCallback(() => {
+    return transferRef.current?.getActiveMemoryBytes() ?? 0;
   }, []);
 
   const markMessagesRead = useCallback((ids: string[]) => {
@@ -239,6 +253,7 @@ export function useLiveDrop(): UseLiveDropResult {
     verifySynced,
     messages,
     lastError,
+    lastSaveResult,
     createRoom,
     joinWithInput,
     leaveRoom,
@@ -246,9 +261,11 @@ export function useLiveDrop(): UseLiveDropResult {
     signalVerifyReady,
     abortHandshakeTimeout,
     sendText,
-    sendImageFile,
     sendFile,
     acceptOfferedFile,
+    acceptOfferedFiles,
+    deleteMessage,
     markMessagesRead,
+    getTransferMemoryBytes,
   };
 }

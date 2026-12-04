@@ -11,6 +11,10 @@ export class WSSRelayChannel implements TransportChannel {
     return appConfig.relayChunkBytes;
   }
 
+  maxFrameBytes(): number {
+    return 1_400_000;
+  }
+
   isOpen(): boolean {
     return this.ws.readyState === WebSocket.OPEN;
   }
@@ -25,7 +29,11 @@ export class WSSRelayChannel implements TransportChannel {
         throw new AppError("ERR_NETWORK_FAILED", true);
       }
     }
-    this.ws.send(frame as Uint8Array<ArrayBuffer>);
+    try {
+      this.ws.send(frame as Uint8Array<ArrayBuffer>);
+    } catch (err) {
+      throw new AppError("ERR_NETWORK_FAILED", true, err);
+    }
   }
 
   close(): void {}

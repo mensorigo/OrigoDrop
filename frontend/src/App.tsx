@@ -11,6 +11,7 @@ import { RoomStage } from "@/components/room/RoomStage";
 import { NoticeBanner } from "@/components/ui/notice-banner";
 import { appConfig } from "@/config/app.config";
 import { installGlobalErrorHandlers, normalizeError } from "@/errors/appError";
+import { logger } from "@/logger/logger";
 import { AnnouncementHost } from "@/features/announcements";
 import { useLiveDrop } from "@/hooks/useLiveDrop";
 import { useRoomFlow } from "@/hooks/useRoomFlow";
@@ -36,6 +37,7 @@ export function App() {
     verifySynced,
     messages,
     lastError,
+    lastSaveResult,
     createRoom,
     joinWithInput,
     leaveRoom,
@@ -43,10 +45,12 @@ export function App() {
     signalVerifyReady,
     abortHandshakeTimeout,
     sendText,
-    sendImageFile,
     sendFile,
     acceptOfferedFile,
+    acceptOfferedFiles,
+    deleteMessage,
     markMessagesRead,
+    getTransferMemoryBytes,
   } = useLiveDrop();
 
   const { flowView, verificationPhase, notifyExitComplete } = useRoomFlow({
@@ -92,9 +96,49 @@ export function App() {
 
   useEffect(() => {
     if (lastError) {
+      logger.error("session error", { code: lastError.code, detail: lastError.causeDetail });
       toast.error(t(`errors.${lastError.code}`, { defaultValue: t("errors.ERR_UNKNOWN") }));
     }
   }, [lastError, t]);
+
+  useEffect(() => {
+    if (!lastSaveResult) return;
+    if (lastSaveResult.succeeded === 0) {
+      toast.error(t("chat.saveFailed", { failed: lastSaveResult.failed }));
+      return;
+    }
+    if (lastSaveResult.failed > 0) {
+      if (lastSaveResult.location) {
+        toast.warning(
+          t("chat.savePartialDir", {
+            succeeded: lastSaveResult.succeeded,
+            total: lastSaveResult.total,
+            location: lastSaveResult.location,
+          }),
+        );
+      } else {
+        toast.warning(
+          t("chat.savePartialDefault", {
+            succeeded: lastSaveResult.succeeded,
+            total: lastSaveResult.total,
+          }),
+        );
+      }
+      return;
+    }
+    if (lastSaveResult.location && lastSaveResult.isDirectory) {
+      toast.success(
+        t("chat.saveSuccessDir", {
+          count: lastSaveResult.succeeded,
+          location: lastSaveResult.location,
+        }),
+      );
+    } else if (lastSaveResult.location) {
+      toast.success(t("chat.saveSuccessFile", { location: lastSaveResult.location }));
+    } else {
+      toast.success(t("chat.saveSuccessDefault", { count: lastSaveResult.succeeded }));
+    }
+  }, [lastSaveResult, t]);
 
   const openSubView = (view: AppSubView) => {
     setSubView(view);
@@ -116,6 +160,7 @@ export function App() {
       await fn();
     } catch (err) {
       const appErr = normalizeError(err);
+      logger.warn("action failed", { code: appErr.code, detail: appErr.causeDetail });
       toast.error(t(`errors.${appErr.code}`, { defaultValue: t("errors.ERR_UNKNOWN") }));
     }
   };
@@ -194,10 +239,12 @@ export function App() {
                 ready={roomState === "ready"}
                 messages={messages}
                 onSendText={(val) => wrapAction(() => sendText(val))}
-                onSendImage={(f) => wrapAction(() => sendImageFile(f))}
                 onSendFile={(f) => wrapAction(() => sendFile(f))}
                 onAcceptFile={(id) => wrapAction(() => acceptOfferedFile(id))}
+                onAcceptFiles={(ids) => wrapAction(() => acceptOfferedFiles(ids))}
+                onDeleteMessage={deleteMessage}
                 onMarkRead={markMessagesRead}
+                getTransferMemoryBytes={getTransferMemoryBytes}
                 onOpenExternalUrl={(url) => setPendingExternalUrl(url)}
               />
             )}

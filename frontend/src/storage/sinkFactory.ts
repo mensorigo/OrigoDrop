@@ -8,22 +8,23 @@ import type { FileMetaPayload } from "@/types/protocol";
 
 export async function createReceiveSink(
   meta: FileMetaPayload,
-  isAutoSmall: boolean,
   currentSessionMemUsed: number,
-): Promise<{ sink: FileSink; addedMemoryBytes: number }> {
-  if (isAutoSmall) {
+): Promise<{ sink: FileSink; addedMemoryBytes: number; savedLocation?: string }> {
+  if (supportsFileSystemAccess()) {
+    const fsaSink = await FileSystemAccessSink.create(meta.name);
+    return {
+      sink: fsaSink,
+      addedMemoryBytes: 0,
+      savedLocation: fsaSink.savedName,
+    };
+  }
+  if (meta.size <= appConfig.autoReceiveMaxBytes) {
     if (currentSessionMemUsed + meta.size > appConfig.sessionMemoryMaxBytes) {
-      throw new AppError("ERR_STORAGE_FAILED", true);
+      throw new AppError("ERR_STORAGE_FAILED", true, "Session memory limit exceeded");
     }
     return {
       sink: new MemoryBlobSink(meta.name, appConfig.autoReceiveMaxBytes),
       addedMemoryBytes: meta.size,
-    };
-  }
-  if (supportsFileSystemAccess()) {
-    return {
-      sink: await FileSystemAccessSink.create(meta.name),
-      addedMemoryBytes: 0,
     };
   }
   return {

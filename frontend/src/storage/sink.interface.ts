@@ -9,9 +9,17 @@ export interface SavePickerWindow extends Window {
   showSaveFilePicker?: (options?: {
     suggestedName?: string;
   }) => Promise<FileSystemFileHandle>;
+  showDirectoryPicker?: (options?: {
+    mode?: "read" | "readwrite";
+  }) => Promise<FileSystemDirectoryHandle>;
 }
 
 export function supportsFileSystemAccess(): boolean {
   const w = window as SavePickerWindow;
   return typeof w.showSaveFilePicker === "function";
+}
+
+export function supportsDirectoryPicker(): boolean {
+  const w = window as SavePickerWindow;
+  return typeof w.showDirectoryPicker === "function";
 }

@@ -35,6 +35,7 @@ export class MemoryBlobSink implements FileSink {
   }
 
   async close(): Promise<void> {
+    this.pending.clear();
     triggerOctetStreamDownload(this.orderedChunks, this.filename);
     this.orderedChunks.length = 0;
   }

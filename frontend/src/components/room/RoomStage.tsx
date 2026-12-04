@@ -1,11 +1,11 @@
 import gsap from "gsap";
-import { useEffect, useRef, useState } from "react";
-import { ChatComposer } from "@/components/room/ChatComposer";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChatComposer, type PendingFileItem } from "@/components/room/ChatComposer";
 import { ChatFeed } from "@/components/room/ChatFeed";
 import { RoomDropOverlay } from "@/components/room/RoomDropOverlay";
 import { RoomSidebar } from "@/components/room/RoomSidebar";
 import { useFileDrop } from "@/hooks/useFileDrop";
-import { dispatchMediaFiles } from "@/transfer/dispatchFiles";
+import { isRasterImageFile, isVideoFile } from "@/transfer/mediaThumbnail";
 import type { ChatItem, RoomState, TransportState } from "@/types/protocol";
 
 const EXPANDED_SIDEBAR_OFFSET_CLASS = "md:pl-[304px] min-[1480px]:pl-0";
@@ -19,10 +19,12 @@ export interface RoomStageProps {
   ready: boolean;
   messages: ChatItem[];
   onSendText: (text: string) => Promise<void>;
-  onSendImage: (file: File) => Promise<void>;
   onSendFile: (file: File) => Promise<void>;
   onAcceptFile: (fileId: string) => Promise<void>;
+  onAcceptFiles: (fileIds: string[]) => Promise<void>;
+  onDeleteMessage: (id: string) => void;
   onMarkRead: (ids: string[]) => void;
+  getTransferMemoryBytes: () => number;
   onOpenExternalUrl: (url: string) => void;
 }
 
@@ -35,19 +37,67 @@ export function RoomStage({
   ready,
   messages,
   onSendText,
-  onSendImage,
   onSendFile,
   onAcceptFile,
+  onAcceptFiles,
+  onDeleteMessage,
   onMarkRead,
+  getTransferMemoryBytes,
   onOpenExternalUrl,
 }: RoomStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 1024,
   );
+  const [pendingFiles, setPendingFiles] = useState<PendingFileItem[]>([]);
+  const pendingFilesRef = useRef<PendingFileItem[]>([]);
+  pendingFilesRef.current = pendingFiles;
+
+  const enqueueFiles = useCallback((files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    const items: PendingFileItem[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const previewUrl = isRasterImageFile(file) ? URL.createObjectURL(file) : undefined;
+      items.push({
+        id: crypto.randomUUID(),
+        file,
+        previewUrl,
+        isVideo: isVideoFile(file),
+      });
+    }
+    setPendingFiles((prev) => [...prev, ...items]);
+  }, []);
+
+  const removePendingFile = useCallback((id: string) => {
+    setPendingFiles((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  }, []);
+
+  const clearPendingFiles = useCallback(() => {
+    setPendingFiles((prev) => {
+      for (const item of prev) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+      return [];
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const item of pendingFilesRef.current) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, []);
 
   const { dragging, dropHandlers } = useFileDrop(ready, async (files) => {
-    await dispatchMediaFiles(files, { onSendImage, onSendFile });
+    enqueueFiles(files);
   });
 
   useEffect(() => {
@@ -87,6 +137,8 @@ export function RoomStage({
         transportState={transportState}
         sasCode={sasCode}
         createdAt={createdAt}
+        messages={messages}
+        getTransferMemoryBytes={getTransferMemoryBytes}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed((prev) => !prev)}
         onLeave={onLeave}
@@ -97,6 +149,8 @@ export function RoomStage({
           messages={messages}
           columnOffsetClass={columnOffsetClass}
           onAcceptFile={onAcceptFile}
+          onAcceptFiles={onAcceptFiles}
+          onDeleteMessage={onDeleteMessage}
           onMarkRead={onMarkRead}
           onOpenExternalUrl={onOpenExternalUrl}
         />
@@ -107,8 +161,11 @@ export function RoomStage({
           <div className="pointer-events-auto w-full max-w-[840px] px-3 sm:px-4">
             <ChatComposer
               ready={ready}
+              pendingFiles={pendingFiles}
+              onAddPendingFiles={enqueueFiles}
+              onRemovePendingFile={removePendingFile}
+              onClearPendingFiles={clearPendingFiles}
               onSendText={onSendText}
-              onSendImage={onSendImage}
               onSendFile={onSendFile}
             />
           </div>

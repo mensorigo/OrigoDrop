@@ -80,7 +80,7 @@ func Load() Config {
 			ShutdownTimeout: envDuration("SHUTDOWN_TIMEOUT", 10*time.Second),
 			CSP: envString(
 				"CSP_POLICY",
-				"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+				"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
 			),
 		},
 		Log: LogConfig{

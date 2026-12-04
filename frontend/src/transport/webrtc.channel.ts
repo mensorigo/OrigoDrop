@@ -16,6 +16,7 @@ export class WebRTCChannel implements TransportChannel {
   private readonly pc: RTCPeerConnection;
   private dc: RTCDataChannel | null = null;
   private effectiveChunkBytes = appConfig.p2pChunkBytes;
+  private effectiveMaxFrameBytes = 180 * 1024;
   private pendingCandidates: RTCIceCandidateInit[] = [];
   private remoteDescSet = false;
   private closed = false;
@@ -97,6 +98,10 @@ export class WebRTCChannel implements TransportChannel {
     return this.effectiveChunkBytes;
   }
 
+  maxFrameBytes(): number {
+    return this.effectiveMaxFrameBytes;
+  }
+
   isOpen(): boolean {
     return !this.closed && this.dc !== null && this.dc.readyState === "open";
   }
@@ -104,6 +109,9 @@ export class WebRTCChannel implements TransportChannel {
   async sendFrame(frame: Uint8Array): Promise<void> {
     if (!this.isOpen() || !this.dc) {
       throw new AppError("ERR_NETWORK_FAILED", true);
+    }
+    if (frame.byteLength > this.effectiveMaxFrameBytes) {
+      throw new AppError("ERR_FRAME_TOO_LARGE", true, `Frame ${frame.byteLength} exceeds ${this.effectiveMaxFrameBytes}`);
     }
     if (this.dc.bufferedAmount > appConfig.highWaterMarkBytes) {
       await new Promise<void>((resolve, reject) => {
@@ -128,7 +136,17 @@ export class WebRTCChannel implements TransportChannel {
         dc.addEventListener("close", onClose);
       });
     }
-    this.dc.send(frame as Uint8Array<ArrayBuffer>);
+    try {
+      this.dc.send(frame as Uint8Array<ArrayBuffer>);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "InvalidStateError") {
+        throw new AppError("ERR_NETWORK_FAILED", true, err.message);
+      }
+      if (err instanceof TypeError) {
+        throw new AppError("ERR_FRAME_TOO_LARGE", true, err.message);
+      }
+      throw err;
+    }
   }
 
   close(): void {
@@ -154,6 +172,10 @@ export class WebRTCChannel implements TransportChannel {
       if (typeof sctpMax === "number" && sctpMax > 0) {
         const safeLimit = Math.max(16 * 1024, Math.floor(sctpMax * 0.75));
         this.effectiveChunkBytes = Math.min(appConfig.p2pChunkBytes, safeLimit);
+        this.effectiveMaxFrameBytes = Math.max(
+          16 * 1024,
+          Math.min(sctpMax - 4096, Math.floor(sctpMax * 0.9)),
+        );
       }
       this.callbacks.onOpen();
     };

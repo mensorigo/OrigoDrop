@@ -60,6 +60,9 @@ export interface FileMetaPayload {
   size: number;
   totalChunks: number;
   chunkSize: number;
+  thumbnail?: string;
+  mediaKind?: "image" | "video";
+  duration?: number;
 }
 
 export interface FileAcceptPayload {
@@ -130,6 +133,9 @@ export interface FileChatItem extends ChatItemBase {
   size: number;
   progress: number;
   status: "offered" | "transferring" | "completed" | "failed";
+  thumbnail?: string;
+  mediaKind?: "image" | "video";
+  duration?: number;
 }
 
 export type ChatItem = TextChatItem | ImageChatItem | FileChatItem;
