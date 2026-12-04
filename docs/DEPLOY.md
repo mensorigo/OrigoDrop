@@ -39,12 +39,9 @@ Store custom local ports or public URLs as **Secrets** (not Variables) so they a
 
 | Secret | Default | Description |
 | --- | --- | --- |
-| `APP_PORT` | `8080` | Private local listen port (`1–65535`). Automatically drives `SERVER_ADDR=127.0.0.1:<APP_PORT>` in `bootstrap.yml` and `http://127.0.0.1:<APP_PORT>/healthz` in both workflows |
+| `APP_PORT` | `8080` | Private local listen port (`1–65535`); automatically used for `http://127.0.0.1:<APP_PORT>/healthz`. **Must match the port configured in your server env file** (otherwise healthcheck will fail and trigger rollback) |
 | `HEALTHCHECK_URL` | `http://127.0.0.1:<APP_PORT>/healthz` | Optional override for the local `/healthz` URL probed on the server after restart |
 | `PUBLIC_HEALTHCHECK_URL` | *(empty — skipped)* | Optional public `/healthz` URL probed from the runner after restart to verify reverse proxy / tunnel reachability |
-| `ALLOWED_ORIGINS` | `https://your-domain.example` | Used by `bootstrap.yml` when generating `origodrop.env` (ignored if `BOOTSTRAP_ENV` is provided) |
-| `ADMIN_TOKEN` | *(empty)* | Optional admin notice token written by `bootstrap.yml` (ignored if `BOOTSTRAP_ENV` is provided) |
-| `BOOTSTRAP_ENV` | *(empty)* | Optional full `origodrop.env` content for `bootstrap.yml` (transferred via `scp` temp file, never passed on command line) |
 
 ### Optional Variables (`Settings → Secrets and variables → Actions → Variables`)
 
@@ -52,85 +49,31 @@ Store custom local ports or public URLs as **Secrets** (not Variables) so they a
 | --- | --- | --- |
 | `DEPLOY_DIR` | `/opt/origodrop` | Absolute deployment directory on the server (no `..` segments) |
 | `SERVICE_NAME` | `origodrop` | `systemd` service name to restart |
-| `ENV_FILE_NAME` | `origodrop.env` | Env filename inside `DEPLOY_DIR` used by `bootstrap.yml` (e.g. `.env`) |
-| `APP_BIND_ALL` | `false` | Set `true` in `bootstrap.yml` to bind `:<APP_PORT>` instead of `127.0.0.1:<APP_PORT>` |
 | `SERVER_ARCH` | `amd64` | Target Go architecture (`amd64` or `arm64`) |
 | `SERVER_PORT` | `22` | SSH port (`1–65535`) |
 | `VITE_APP_VERSION` | *(tag name or `v1.1`)* | Optional override for the frontend footer version |
 
-### Production Approval Gate (Recommended)
+### Production Approval Gate (Strongly Recommended)
 
-The deploy job targets `environment: production`. To require manual approval before deploying:
+Because `workflow_dispatch` can be triggered from any branch, always protect the `production` environment with manual approval:
 1. Open `Settings → Environments → production`.
 2. Enable **Required reviewers** and add yourself or your maintainers.
 
 ## 3. One-Time Server Setup
 
-> **Prefer automated provisioning?** Use the manual-only workflow [`.github/workflows/bootstrap.yml`](../.github/workflows/bootstrap.yml) (`Actions → Bootstrap New Server → Run workflow`) to automatically create the `origodrop` user, optional `deploy` user + `authorized_keys`, directory permissions, `origodrop.env`, hardened `systemd` unit, `sudoers` rule, and initial binary deployment. Configure temporary `BOOTSTRAP_USER` and `BOOTSTRAP_SSH_KEY` secrets (plus optional `BOOTSTRAP_ENV` and `DEPLOY_SSH_PUBKEY` secrets so sensitive ports/tokens stay masked), run it once, then delete `BOOTSTRAP_SSH_KEY` afterward.
->
-> **Already running OrigoDrop on this server?** Skip creating `origodrop.env` and `origodrop.service` below, and only apply the **Non-Root Deploy User Permissions** section if `SERVER_USER` is not `root`.
+### Option A: Fresh Server (One-Command Init Script)
 
-Create a dedicated unprivileged system user `origodrop` to run the service (separate from your SSH deploy user), then create the deployment directory and environment file (`.env` files are not read by the Go binary directly; `systemd` loads `EnvironmentFile`):
+Run [`scripts/init-server.sh`](../scripts/init-server.sh) once on a new Linux server as `root`:
 
 ```bash
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin origodrop
-sudo mkdir -p /opt/origodrop/data
-sudo tee /opt/origodrop/origodrop.env >/dev/null <<'EOF'
-SERVER_ADDR=127.0.0.1:8080
-ALLOWED_ORIGINS=https://your-domain.example
-TRUSTED_PROXIES=127.0.0.1/32,::1/128
-ENABLE_RELAY=true
-DRAIN_TIMEOUT=5m
-STATS_FILE=/opt/origodrop/data/stats.json
-NOTICES_FILE=/opt/origodrop/data/notices.json
-ADMIN_TOKEN=
-EOF
-sudo chown root:origodrop /opt/origodrop/origodrop.env
-sudo chmod 640 /opt/origodrop/origodrop.env
-sudo chown origodrop:origodrop /opt/origodrop/data
-sudo chmod 750 /opt/origodrop/data
+sudo bash scripts/init-server.sh
 ```
 
-Create `/etc/systemd/system/origodrop.service`:
+The interactive script creates the unprivileged `origodrop` system user, optional `deploy` SSH user + `authorized_keys`, `/opt/origodrop/data`, `origodrop.env` (never overwriting an existing file), a hardened `systemd` unit, and the minimal `sudoers` restart rule.
 
-```ini
-[Unit]
-Description=OrigoDrop E2EE Transfer Service
-After=network.target
+### Option B: Already-Deployed Server
 
-[Service]
-Type=simple
-User=origodrop
-Group=origodrop
-WorkingDirectory=/opt/origodrop
-EnvironmentFile=/opt/origodrop/origodrop.env
-ExecStart=/opt/origodrop/origodrop
-Restart=always
-RestartSec=2
-TimeoutStopSec=310
-KillSignal=SIGTERM
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=/opt/origodrop/data
-CapabilityBoundingSet=
-AmbientCapabilities=
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Enable the service:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable origodrop
-```
-
-### Non-Root Deploy User Permissions
-
-If `SERVER_USER` is not `root`, grant write access to `/opt/origodrop` (without changing ownership of `data/` or `origodrop.env`) and passwordless `sudo` strictly for restarting `origodrop`:
+Skip creating `origodrop.env` and `origodrop.service`. If `SERVER_USER` is not `root`, only grant write access to `/opt/origodrop` (without changing ownership of `data/` or `origodrop.env`) and passwordless `sudo` strictly for restarting `origodrop`:
 
 ```bash
 sudo chown <deploy_user>:origodrop /opt/origodrop

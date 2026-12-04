@@ -27,7 +27,7 @@ jobs:
       VITE_APP_VERSION_OVERRIDE: ${{ vars.VITE_APP_VERSION || '' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check deploy secrets & validate config
         id: check
@@ -97,7 +97,7 @@ jobs:
 
           echo "deploy_enabled=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.check.outputs.deploy_enabled == 'true'
         with:
           node-version: 20
@@ -119,7 +119,7 @@ jobs:
             npm run build
           fi
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: steps.check.outputs.deploy_enabled == 'true'
         with:
           go-version-file: server/go.mod
@@ -234,15 +234,19 @@ jobs:
             echo "PUBLIC_HEALTHCHECK_URL not configured; skipping external probe."
             exit 0
           fi
-          for i in $(seq 1 5); do
+          for i in $(seq 1 6); do
             if curl -fsS --max-time 10 "$PUBLIC_HEALTHCHECK_URL" >/dev/null 2>&1; then
               echo "Public healthcheck passed."
               exit 0
             fi
-            sleep 3
+            sleep 5
           done
-          echo "::error::Public healthcheck failed."
-          exit 1
+          echo "::warning::Public healthcheck did not respond after 6 attempts (local /healthz already passed; service was not rolled back)."
+          {
+            echo "### ⚠️ Public Healthcheck Warning"
+            echo ""
+            echo "Local \`/healthz\` passed and the new binary is running, but the external probe to \`PUBLIC_HEALTHCHECK_URL\` failed after 6 attempts. Check your reverse proxy, tunnel, or DNS."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup SSH material
         if: always()
