@@ -36,7 +36,8 @@ jobs:
           SERVER_USER: ${{ secrets.SERVER_USER }}
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
           SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
-          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL || 'http://127.0.0.1:8080/healthz' }}
+          APP_PORT: ${{ secrets.APP_PORT || '8080' }}
+          HEALTHCHECK_URL_OVERRIDE: ${{ secrets.HEALTHCHECK_URL || '' }}
           PUBLIC_HEALTHCHECK_URL: ${{ secrets.PUBLIC_HEALTHCHECK_URL || '' }}
         run: |
           if [ -z "$SERVER_HOST" ] || [ -z "$SERVER_USER" ] || [ -z "$SERVER_SSH_KEY" ] || [ -z "$SERVER_KNOWN_HOSTS" ]; then
@@ -80,6 +81,11 @@ jobs:
             echo "Invalid SERVER_PORT: must be between 1 and 65535"
             exit 1
           fi
+          if ! [[ "$APP_PORT" =~ ^[0-9]+$ ]] || [ "$APP_PORT" -lt 1 ] || [ "$APP_PORT" -gt 65535 ]; then
+            echo "Invalid APP_PORT: must be between 1 and 65535"
+            exit 1
+          fi
+          HEALTHCHECK_URL="${HEALTHCHECK_URL_OVERRIDE:-http://127.0.0.1:${APP_PORT}/healthz}"
           if ! [[ "$HEALTHCHECK_URL" =~ ^https?://[a-zA-Z0-9._:/-]+$ ]]; then
             echo "Invalid HEALTHCHECK_URL"
             exit 1
@@ -147,8 +153,10 @@ jobs:
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
-          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL || 'http://127.0.0.1:8080/healthz' }}
+          APP_PORT: ${{ secrets.APP_PORT || '8080' }}
+          HEALTHCHECK_URL_OVERRIDE: ${{ secrets.HEALTHCHECK_URL || '' }}
         run: |
+          HEALTHCHECK_URL="${HEALTHCHECK_URL_OVERRIDE:-http://127.0.0.1:${APP_PORT}/healthz}"
           SSH_COMMON=(
             -i "${HOME}/.ssh/id_deploy"
             -o StrictHostKeyChecking=yes
