@@ -6,7 +6,7 @@
     1-on-1 Single-Use Room · WebCrypto E2EE · WebRTC P2P First · Single-Binary Go Deployment
   </p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/Version-v1.1-111827" />
+    <a href="https://github.com/mensorigo/OrigoDrop/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/mensorigo/OrigoDrop?label=Release&color=111827" /></a>
     <img alt="Go" src="https://img.shields.io/badge/Go-1.24-00ADD8?logo=go&logoColor=white" />
     <img alt="React" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" />
     <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white" />
@@ -91,7 +91,7 @@ docker compose up -d --build
 | `ADMIN_TOKEN` | Bearer token enabling `POST/DELETE /api/admin/notices` (disabled if empty or `< 16` chars) | empty |
 | `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.1` |
 
-> Enable HTTPS / WSS in production (required by WebCrypto and WebRTC) and allow WebSocket upgrades on your reverse proxy. For zero-disconnect backend upgrades, pair `GET /healthz` (`503` while draining) with blue-green upstreams in Caddy/Nginx. See [`.env.example`](.env.example) for a ready-to-use template and [`server/internal/config/config.go`](server/internal/config/config.go) for additional options.
+> Enable HTTPS / WSS in production (required by WebCrypto and WebRTC) and allow WebSocket upgrades on your reverse proxy. For zero-disconnect backend upgrades, pair `GET /healthz` (`503` while draining) with blue-green upstreams in Caddy/Nginx. See [`.env.example`](.env.example) for a ready-to-use template, [`docs/DEPLOY.md`](docs/DEPLOY.md) for automated single-binary deployment via GitHub Actions, and [`server/internal/config/config.go`](server/internal/config/config.go) for additional options.
 
 ---
 

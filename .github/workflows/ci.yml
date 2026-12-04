@@ -2,17 +2,22 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
+    tags: ["v*"]
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   backend:
-    name: Go Test & Vet
+    name: Go Vet, Test & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: server
@@ -26,10 +31,13 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test -race ./...
+      - name: Build
+        run: go build ./...
 
   frontend:
     name: Frontend Typecheck, Test & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend

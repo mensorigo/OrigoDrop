@@ -6,7 +6,7 @@
     1v1 一次性私密房间 · WebCrypto 端到端加密 · WebRTC P2P 直连优先 · Go 单二进制极简部署
   </p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/Version-v1.1-111827" />
+    <a href="https://github.com/mensorigo/OrigoDrop/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/mensorigo/OrigoDrop?label=Release&color=111827" /></a>
     <img alt="Go" src="https://img.shields.io/badge/Go-1.24-00ADD8?logo=go&logoColor=white" />
     <img alt="React" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" />
     <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white" />
@@ -91,7 +91,7 @@ docker compose up -d --build
 | `ADMIN_TOKEN` | 启用远程公告接口 `POST/DELETE /api/admin/notices` 的 Bearer 密钥（为空或少于 16 位则关闭） | 空 |
 | `VITE_APP_VERSION` | 前端构建时页脚显示版本号 | `v1.1` |
 
-> 生产环境请启用 HTTPS / WSS（WebCrypto 与 WebRTC 依赖安全上下文），并在反向代理中开启 WebSocket 转发。后端零断连升级可配合 `GET /healthz`（排空期间返回 `503`）与 Caddy/Nginx 蓝绿上游实现。常用部署模板见 [`.env.example`](.env.example)，更多参数见 [`server/internal/config/config.go`](server/internal/config/config.go)。
+> 生产环境请启用 HTTPS / WSS（WebCrypto 与 WebRTC 依赖安全上下文），并在反向代理中开启 WebSocket 转发。后端零断连升级可配合 `GET /healthz`（排空期间返回 `503`）与 Caddy/Nginx 蓝绿上游实现。常用部署模板见 [`.env.example`](.env.example)，GitHub Actions 单二进制自动部署见 [`docs/DEPLOY.md`](docs/DEPLOY.md)，更多参数见 [`server/internal/config/config.go`](server/internal/config/config.go)。
 
 ---
 

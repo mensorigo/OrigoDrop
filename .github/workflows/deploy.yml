@@ -1,0 +1,241 @@
+name: Deploy Binary
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy Single Binary
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    env:
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/origodrop' }}
+      SERVICE_NAME: ${{ vars.SERVICE_NAME || 'origodrop' }}
+      SERVER_ARCH: ${{ vars.SERVER_ARCH || 'amd64' }}
+      SERVER_PORT: ${{ vars.SERVER_PORT || '22' }}
+      VITE_APP_VERSION_OVERRIDE: ${{ vars.VITE_APP_VERSION || '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check deploy secrets & validate config
+        id: check
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL || 'http://127.0.0.1:8080/healthz' }}
+          PUBLIC_HEALTHCHECK_URL: ${{ secrets.PUBLIC_HEALTHCHECK_URL || '' }}
+        run: |
+          if [ -z "$SERVER_HOST" ] || [ -z "$SERVER_USER" ] || [ -z "$SERVER_SSH_KEY" ] || [ -z "$SERVER_KNOWN_HOSTS" ]; then
+            echo "deploy_enabled=false" >> "$GITHUB_OUTPUT"
+            MSG="Deploy secrets (SERVER_HOST, SERVER_USER, SERVER_SSH_KEY, SERVER_KNOWN_HOSTS) are not fully configured."
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              echo "::error::${MSG}"
+              exit 1
+            fi
+            echo "::warning::${MSG} Skipping automatic deployment."
+            {
+              echo "### ⚠️ Deployment Skipped"
+              echo ""
+              echo "${MSG}"
+              echo "See \`docs/DEPLOY.md\` to configure automatic single-binary deployment."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if ! [[ "$SERVER_USER" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
+            echo "Invalid SERVER_USER"
+            exit 1
+          fi
+          if ! [[ "$SERVER_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]]; then
+            echo "Invalid SERVER_HOST"
+            exit 1
+          fi
+          if ! [[ "$DEPLOY_DIR" =~ ^/[a-zA-Z0-9._/-]+$ ]] || [[ "/${DEPLOY_DIR}/" == *"/../"* ]]; then
+            echo "Invalid DEPLOY_DIR: must be a safe absolute path without '..' segments"
+            exit 1
+          fi
+          if ! [[ "$SERVICE_NAME" =~ ^[a-zA-Z0-9._@-]+$ ]]; then
+            echo "Invalid SERVICE_NAME"
+            exit 1
+          fi
+          if ! [[ "$SERVER_ARCH" =~ ^(amd64|arm64)$ ]]; then
+            echo "Invalid SERVER_ARCH: expected amd64 or arm64"
+            exit 1
+          fi
+          if ! [[ "$SERVER_PORT" =~ ^[0-9]+$ ]] || [ "$SERVER_PORT" -lt 1 ] || [ "$SERVER_PORT" -gt 65535 ]; then
+            echo "Invalid SERVER_PORT: must be between 1 and 65535"
+            exit 1
+          fi
+          if ! [[ "$HEALTHCHECK_URL" =~ ^https?://[a-zA-Z0-9._:/-]+$ ]]; then
+            echo "Invalid HEALTHCHECK_URL"
+            exit 1
+          fi
+          if [ -n "$PUBLIC_HEALTHCHECK_URL" ] && ! [[ "$PUBLIC_HEALTHCHECK_URL" =~ ^https?://[a-zA-Z0-9._:/-]+$ ]]; then
+            echo "Invalid PUBLIC_HEALTHCHECK_URL"
+            exit 1
+          fi
+
+          echo "deploy_enabled=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.deploy_enabled == 'true'
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Typecheck, test & build frontend
+        if: steps.check.outputs.deploy_enabled == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test
+          if [ -n "${VITE_APP_VERSION_OVERRIDE}" ]; then
+            VITE_APP_VERSION="${VITE_APP_VERSION_OVERRIDE}" npm run build
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VITE_APP_VERSION="${GITHUB_REF_NAME}" npm run build
+          else
+            npm run build
+          fi
+
+      - uses: actions/setup-go@v5
+        if: steps.check.outputs.deploy_enabled == 'true'
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Vet, test & build Go binary
+        if: steps.check.outputs.deploy_enabled == 'true'
+        run: |
+          find server/dist -mindepth 1 ! -name '.gitkeep' -delete
+          cp -r frontend/dist/. server/dist/
+          cd server
+          go vet ./...
+          go test -race ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH="${SERVER_ARCH}" go build -trimpath -ldflags="-s -w" -o ../origodrop .
+
+      - name: Setup SSH
+        if: steps.check.outputs.deploy_enabled == 'true'
+        env:
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+          printf '%s\n' "$SERVER_SSH_KEY" | tr -d '\r' > "${HOME}/.ssh/id_deploy"
+          chmod 600 "${HOME}/.ssh/id_deploy"
+          printf '%s\n' "$SERVER_KNOWN_HOSTS" | tr -d '\r' > "${HOME}/.ssh/known_hosts"
+          chmod 644 "${HOME}/.ssh/known_hosts"
+
+      - name: Upload binary & restart service
+        if: steps.check.outputs.deploy_enabled == 'true'
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL || 'http://127.0.0.1:8080/healthz' }}
+        run: |
+          SSH_COMMON=(
+            -i "${HOME}/.ssh/id_deploy"
+            -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=${HOME}/.ssh/known_hosts"
+            -o BatchMode=yes
+            -o ServerAliveInterval=30
+            -o ServerAliveCountMax=12
+          )
+
+          scp "${SSH_COMMON[@]}" -P "${SERVER_PORT}" -- \
+            origodrop "${SERVER_USER}@${SERVER_HOST}:${DEPLOY_DIR}/origodrop.new"
+
+          ssh "${SSH_COMMON[@]}" -p "${SERVER_PORT}" -- "${SERVER_USER}@${SERVER_HOST}" \
+            "DEPLOY_DIR='${DEPLOY_DIR}' SERVICE_NAME='${SERVICE_NAME}' HEALTHCHECK_URL='${HEALTHCHECK_URL}' bash -s" <<'EOF'
+          set -euo pipefail
+
+          restart_service() {
+            if [ "$(id -u)" -eq 0 ]; then
+              systemctl restart "${SERVICE_NAME}"
+            else
+              sudo systemctl restart "${SERVICE_NAME}"
+            fi
+          }
+
+          rollback() {
+            echo "Rolling back to previous binary..."
+            if [ -f "${DEPLOY_DIR}/origodrop.prev" ]; then
+              mv -f "${DEPLOY_DIR}/origodrop.prev" "${DEPLOY_DIR}/origodrop"
+              restart_service || true
+            fi
+          }
+
+          check_health() {
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsS "${HEALTHCHECK_URL}" >/dev/null 2>&1
+            elif command -v wget >/dev/null 2>&1; then
+              wget -q -O /dev/null "${HEALTHCHECK_URL}" >/dev/null 2>&1
+            else
+              echo "Neither curl nor wget is installed on target host." >&2
+              return 1
+            fi
+          }
+
+          chmod 755 "${DEPLOY_DIR}/origodrop.new"
+          if [ -f "${DEPLOY_DIR}/origodrop" ]; then
+            cp -f "${DEPLOY_DIR}/origodrop" "${DEPLOY_DIR}/origodrop.prev"
+          fi
+          mv -f "${DEPLOY_DIR}/origodrop.new" "${DEPLOY_DIR}/origodrop"
+
+          if ! restart_service; then
+            echo "Service restart failed."
+            rollback
+            exit 1
+          fi
+
+          for i in $(seq 1 15); do
+            if check_health; then
+              echo "Healthcheck passed."
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "Healthcheck failed."
+          rollback
+          exit 1
+          EOF
+
+      - name: Verify public healthcheck
+        if: steps.check.outputs.deploy_enabled == 'true'
+        env:
+          PUBLIC_HEALTHCHECK_URL: ${{ secrets.PUBLIC_HEALTHCHECK_URL || '' }}
+        run: |
+          if [ -z "$PUBLIC_HEALTHCHECK_URL" ]; then
+            echo "PUBLIC_HEALTHCHECK_URL not configured; skipping external probe."
+            exit 0
+          fi
+          for i in $(seq 1 5); do
+            if curl -fsS --max-time 10 "$PUBLIC_HEALTHCHECK_URL" >/dev/null 2>&1; then
+              echo "Public healthcheck passed."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::Public healthcheck failed."
+          exit 1
+
+      - name: Cleanup SSH material
+        if: always()
+        run: rm -f "${HOME}/.ssh/id_deploy" "${HOME}/.ssh/known_hosts"
