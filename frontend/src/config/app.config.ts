@@ -9,6 +9,7 @@ export interface AppConfig {
   readonly recvWindowBytes: number;
   readonly creditStepBytes: number;
   readonly autoReceiveMaxBytes: number;
+  readonly maxFileBytes: number;
   readonly sessionMemoryMaxBytes: number;
   readonly p2pConnectTimeoutMs: number;
   readonly reconnectEnabled: boolean;
@@ -63,10 +64,11 @@ export const appConfig: AppConfig = {
   recvWindowBytes: envNumber("VITE_RECV_WINDOW_BYTES", 8 * 1024 * 1024),
   creditStepBytes: envNumber("VITE_CREDIT_STEP_BYTES", 2 * 1024 * 1024),
   autoReceiveMaxBytes: envNumber("VITE_AUTO_RECEIVE_MAX_BYTES", 50 * 1024 * 1024),
+  maxFileBytes: envNumber("VITE_MAX_FILE_BYTES", 100 * 1024 * 1024 * 1024),
   sessionMemoryMaxBytes: envNumber("VITE_SESSION_MEMORY_MAX_BYTES", 4 * 1024 * 1024 * 1024),
   p2pConnectTimeoutMs: envNumber("VITE_P2P_TIMEOUT_MS", 9000),
   reconnectEnabled: envBool("VITE_ENABLE_RECONNECT", true),
-  appVersion: envString("VITE_APP_VERSION", "v1.2.5"),
+  appVersion: envString("VITE_APP_VERSION", "v1.2.6"),
   githubUrl: envString("VITE_GITHUB_URL", "https://github.com/mensorigo/OrigoDrop"),
   feedbackUrl: envString("VITE_FEEDBACK_URL", "https://github.com/mensorigo/OrigoDrop/issues"),
 };

@@ -272,8 +272,11 @@ func (m *Manager) Dissolve(roomID, actorSlot, peerID string) (other *Peer) {
 	return other
 }
 
-func (m *Manager) ReportMACFailure(roomID, reporterSlot string) (destroyed bool, kicked *Peer) {
+func (m *Manager) ReportMACFailure(roomID, reporterSlot, peerID string) (destroyed bool, kicked *Peer) {
 	m.withRoomWrite(roomID, func(r *Room, now time.Time) {
+		if !hasMatchingPeer(r, reporterSlot, peerID) {
+			return
+		}
 		r.MACFailures++
 		for slot, p := range r.Peers {
 			if slot != reporterSlot {
@@ -293,8 +296,11 @@ func (m *Manager) ReportMACFailure(roomID, reporterSlot string) (destroyed bool,
 	return destroyed, kicked
 }
 
-func (m *Manager) KickAndReset(roomID, actorSlot string) (other *Peer) {
+func (m *Manager) KickAndReset(roomID, actorSlot, peerID string) (other *Peer) {
 	m.withRoomWrite(roomID, func(r *Room, now time.Time) {
+		if !hasMatchingPeer(r, actorSlot, peerID) {
+			return
+		}
 		for slot, p := range r.Peers {
 			if slot != actorSlot {
 				other = p

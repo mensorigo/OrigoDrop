@@ -1,4 +1,5 @@
-import { normalizeError, type ErrorCode } from "@/errors/appError";
+import { normalizeError } from "@/errors/appError";
+import type { ErrorCode } from "@/types/error";
 import type { IncomingSignalEnvelope, OutgoingSignalEnvelope } from "@/types/protocol";
 
 export interface RuntimeTransportConfig {

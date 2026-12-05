@@ -128,6 +128,9 @@ export class FileTransferEngine {
   }
 
   async sendFile(file: File): Promise<void> {
+    if (file.size < 0 || file.size > appConfig.maxFileBytes) {
+      throw new AppError("ERR_FRAME_TOO_LARGE", true);
+    }
     const ch = this.deps.getChannel();
     if (!ch || !ch.isOpen()) {
       throw new AppError("ERR_CHANNEL_NOT_READY", true);

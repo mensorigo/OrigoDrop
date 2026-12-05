@@ -2,8 +2,6 @@ import { AppError } from "@/errors/appError";
 import { encodeCrockford88, parseSecretString } from "@/crypto/crockford";
 import type { DerivedIdentity } from "@/types/identity";
 
-export type { DerivedIdentity };
-
 const TEXT_ENCODER = new TextEncoder();
 
 export function generateSecretBytes(): Uint8Array {

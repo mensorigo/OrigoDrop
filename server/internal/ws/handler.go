@@ -15,7 +15,6 @@ import (
 
 	"origodrop/server/internal/config"
 	"origodrop/server/internal/errs"
-	"origodrop/server/internal/logger"
 	"origodrop/server/internal/middleware"
 	"origodrop/server/internal/room"
 )
@@ -192,7 +191,7 @@ func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, 
 		case "pong":
 			h.rooms.TouchPong(roomID, peer.Slot, peer.ID)
 		case "mac_fail":
-			destroyed, kicked := h.rooms.ReportMACFailure(roomID, peer.Slot)
+			destroyed, kicked := h.rooms.ReportMACFailure(roomID, peer.Slot, peer.ID)
 			if kicked != nil {
 				h.sendErrorAndClose(kicked.Conn, errs.Kicked)
 			}
@@ -209,7 +208,7 @@ func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, 
 			}
 			return
 		case "kick_reset":
-			if kicked := h.rooms.KickAndReset(roomID, peer.Slot); kicked != nil {
+			if kicked := h.rooms.KickAndReset(roomID, peer.Slot, peer.ID); kicked != nil {
 				h.sendErrorAndClose(kicked.Conn, errs.Kicked)
 			}
 			h.sendEnvelope(peer.Conn, room.Envelope{V: 1, Type: "room_reset"})
@@ -332,5 +331,3 @@ func (h *Handler) isOriginAllowed(r *http.Request) bool {
 	}
 	return strings.EqualFold(u.Host, r.Host)
 }
-
-var _ = logger.MaskRoomID

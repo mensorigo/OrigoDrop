@@ -18,6 +18,7 @@ export class CreditWindow {
   }
 
   grant(bytes: number): void {
+    if (!Number.isFinite(bytes) || bytes <= 0) return;
     this.balance += bytes;
     this.wakeAll();
   }
@@ -32,8 +33,16 @@ export class CreditWindow {
   }
 
   async waitFor(neededBytes: number, timeoutMs: number): Promise<void> {
+    if (this.aborted || this.balance >= neededBytes) {
+      return;
+    }
+    const deadline = Date.now() + timeoutMs;
     while (!this.aborted && this.balance < neededBytes) {
-      await this.waitOnce(timeoutMs);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new AppError("ERR_CONN_INTERRUPTED", true, "CreditAck timeout");
+      }
+      await this.waitOnce(remaining);
     }
   }
 

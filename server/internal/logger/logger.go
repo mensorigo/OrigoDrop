@@ -1,8 +1,6 @@
 package logger
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"log/slog"
 	"os"
@@ -45,9 +43,4 @@ func MaskRoomID(id string) string {
 		return id
 	}
 	return id[:6] + "***"
-}
-
-func MaskPrefix(prefix string) string {
-	sum := sha256.Sum256([]byte(prefix))
-	return hex.EncodeToString(sum[:4])
 }

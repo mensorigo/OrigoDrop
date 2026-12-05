@@ -89,7 +89,7 @@ docker compose up -d --build
 | `TRUSTED_PROXIES` | Trusted reverse-proxy CIDRs (comma-separated) | `127.0.0.1/32,::1/128` |
 | `ENABLE_RELAY` | Enable encrypted WSS relay fallback when P2P is blocked | `true` |
 | `ADMIN_TOKEN` | Bearer token enabling `POST/DELETE /api/admin/notices` (disabled if empty or `< 16` chars) | empty |
-| `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.2.5` |
+| `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.2.6` |
 
 > Enable HTTPS / WSS in production (required by WebCrypto and WebRTC) and allow WebSocket upgrades on your reverse proxy. For zero-disconnect backend upgrades, pair `GET /healthz` (`503` while draining) with blue-green upstreams in Caddy/Nginx. See [`.env.example`](.env.example) for a ready-to-use template, [`docs/DEPLOY.md`](docs/DEPLOY.md) for automated single-binary deployment via GitHub Actions, and [`server/internal/config/config.go`](server/internal/config/config.go) for additional options.
 
@@ -101,7 +101,7 @@ docker compose up -d --build
   - Encryption keys stay strictly on-device and inside the URL `#` fragment; the server never sees plaintext payloads or session keys.
   - **Server-visible metadata**: For routing, rate limiting, and relay protection, the server observes derived `roomId`, client IP (IPv4 address or IPv6 `/64` prefix, held in memory only), plaintext signaling event types and timestamps (`ecdh_pub`, `key_confirm`, `joined`, etc.), and encrypted relay frame sizes/timing. Zero retention is not an anonymity network.
   - **Room lifecycle**: Intentional exit, page refresh, or tab close dissolves the room immediately and blacklists the `roomId` for 6 hours. For unexpected network blips, an optional 20-second reconnect grace period (`ENABLE_RECONNECT=true` by default; set `ENABLE_RECONNECT=false` to enforce strict immediate teardown) allows automatic reconnection with fresh ECDH key renegotiation.
-  - The application uses no database and never persists payloads or client IPs to disk (reverse-proxy or hosting access logs depend on your deployment setup).
+  - The application uses no database and never persists payloads, messages, keys, or client IPs to disk (only anonymous aggregate site counters in `stats.json` and admin announcements in `notices.json` are stored on disk; reverse-proxy access logs depend on your deployment setup).
 - **Transport Limits**: Direct WebRTC P2P transfers bypass the server with no relay quota. When restrictive networks fall back to the encrypted WSS relay, transfers are subject to the deployment's bandwidth and capacity protection limits (configurable via environment variables in [`server/internal/config/config.go`](server/internal/config/config.go)).
 - **Disclaimer**: OrigoDrop provides a technically neutral encrypted transport channel; illegal, infringing, or malicious transfers are strictly prohibited and remain the sole responsibility of users. Direct WebRTC connections may expose your IP address to the connected peer.
 - **Wire Protocol & Architecture**: See the frozen v1 wire specification in [docs/PROTOCOL.md](docs/PROTOCOL.md) and core design invariants in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

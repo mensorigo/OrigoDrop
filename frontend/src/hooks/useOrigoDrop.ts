@@ -4,9 +4,10 @@ import {
   deriveIdentity,
   extractAndScrubFragmentSecret,
   generateSecretBytes,
-  type DerivedIdentity,
 } from "@/crypto/derive";
-import { AppError, normalizeError, type ErrorCode } from "@/errors/appError";
+import { AppError, normalizeError } from "@/errors/appError";
+import type { ErrorCode } from "@/types/error";
+import type { DerivedIdentity } from "@/types/identity";
 import { reportTransferStat } from "@/hooks/useSiteStats";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { FileTransferEngine, type SaveResultNotice } from "@/transfer/fileTransferEngine";
@@ -79,17 +80,6 @@ export function useOrigoDrop(): UseOrigoDropResult {
     setRoomState("idle");
   }, []);
 
-  const callbacksRef = useRef({
-    resetSessionToEntry,
-    acquireWakeLock,
-    releaseWakeLock,
-  });
-  callbacksRef.current = {
-    resetSessionToEntry,
-    acquireWakeLock,
-    releaseWakeLock,
-  };
-
   const ensureInstances = useCallback(() => {
     if (!sessionRef.current) {
       sessionRef.current = new RoomSession({
@@ -99,7 +89,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
         onVerifySyncedChange: setVerifySynced,
         onError: setLastError,
         onTransferAbort: () => transferRef.current?.failActiveTransfers(),
-        onDissolved: (code) => callbacksRef.current.resetSessionToEntry(code),
+        onDissolved: (code) => resetSessionToEntry(code),
         onAppFrame: async (type, seq, fileIdBytes, plaintext) => {
           await transferRef.current?.handlePayloadFrame(type, seq, fileIdBytes, plaintext);
         },
@@ -109,8 +99,8 @@ export function useOrigoDrop(): UseOrigoDropResult {
       transferRef.current = new FileTransferEngine({
         getChannel: () => sessionRef.current?.activeChannel() ?? null,
         getCipher: () => sessionRef.current?.getCipher() ?? null,
-        acquireWakeLock: () => callbacksRef.current.acquireWakeLock(),
-        releaseWakeLock: () => callbacksRef.current.releaseWakeLock(),
+        acquireWakeLock,
+        releaseWakeLock,
         onChatItemAdd: (item) => setMessages((prev) => [...prev, item]),
         onFileItemUpdate: (fileId, patch) => {
           setMessages((prev) =>
@@ -131,7 +121,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
       });
     }
     return { session: sessionRef.current, transfer: transferRef.current };
-  }, []);
+  }, [acquireWakeLock, releaseWakeLock, resetSessionToEntry]);
 
   const connectWithIdentity = useCallback(
     async (derived: DerivedIdentity) => {

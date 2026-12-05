@@ -1,9 +1,10 @@
 import { appConfig } from "@/config/app.config";
 import { SessionCipher, ZERO_FILE_ID } from "@/crypto/cipher";
 import { decodeBase64, encodeBase64 } from "@/crypto/crockford";
-import type { DerivedIdentity } from "@/crypto/derive";
 import { EcdhHandshake } from "@/crypto/ecdhHandshake";
-import { AppError, toErrorCode, type ErrorCode } from "@/errors/appError";
+import { AppError, toErrorCode } from "@/errors/appError";
+import type { ErrorCode } from "@/types/error";
+import type { DerivedIdentity } from "@/types/identity";
 import type { TransportChannel } from "@/transport/channel.interface";
 import { TransportCoordinator } from "@/transport/coordinator";
 import { createReconnectService, type ReconnectService } from "@/transport/reconnectService";

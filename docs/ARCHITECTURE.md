@@ -33,7 +33,8 @@ For wire format byte layouts and HKDF domain labels, see [PROTOCOL.md](PROTOCOL.
 - **`seq` vs `counter`**: `seq` is per-file chunk order (`0, 1, 2...`) consumed by `OrderedChunkWriter`; `counter` is per-session encryption order consumed by `SessionCipher`'s nonce and replay window.
 
 ### Credit-Based Flow Control (`frontend/src/transfer/creditWindow.ts` — `CreditWindow`)
-- **Why initial 8 MiB window, 2 MiB ack step, 15s timeout**: Prevents the sender from saturating browser memory or WebRTC DataChannel buffers during gigabyte transfers. If the receiver stalls or drops silently, the 15-second `CreditAck` timeout fails the transfer cleanly instead of hanging indefinitely.
+- **Why initial 8 MiB window, 2 MiB ack step, 15s overall deadline**: Prevents the sender from saturating browser memory or WebRTC DataChannel buffers during gigabyte transfers. `waitFor(neededBytes, timeoutMs)` computes a single overall `deadline = Date.now() + timeoutMs` across loop iterations, so even a slow-trickle peer sending 1-byte `CreditAck`s still fails cleanly with `ERR_CONN_INTERRUPTED` after 15 seconds.
+- **Non-positive grants & negative balance**: `grant()` ignores non-finite or `<= 0` values; `consume()` intentionally allows the balance to go negative if a peer under-acknowledges, faithfully reflecting the credit deficit instead of silently clamping to zero.
 
 ### Three-Tier Disk Sink Fallback (`frontend/src/storage/sinkFactory.ts`)
 - **Why `FSA → Blob (≤ 50 MiB) → ServiceWorker (> 50 MiB)`**:
@@ -70,4 +71,19 @@ For wire format byte layouts and HKDF domain labels, see [PROTOCOL.md](PROTOCOL.
 
 ### Privacy-Preserving IP Prefix & Log Masking (`server/internal/middleware/ip.go`, `server/internal/logger/logger.go`)
 - **IPv6 `/64` normalization**: Residential IPv6 clients rotate interface IDs (low 64 bits) frequently; grouping by `/64` prevents trivial per-IP rate-limit bypass while remaining memory-only.
-- **`MaskRoomID`**: Truncates/hashes room identifiers in structured logs so operational logs never leak full routable room IDs.
+- **`MaskRoomID`**: Truncates room identifiers in structured logs so operational logs never leak full routable room IDs.
+
+### Read API Rate Limiting & Peer Ownership Checks (`server/main.go`, `server/internal/room/manager.go`)
+- **Read vs. write rate limiters**: `GET /api/ice-servers`, `GET /api/stats`, and `GET /api/notices` use a dedicated read limiter (`120 RPM / burst 40`) so 15s home polling never hits 429 while still preventing abusive scraping.
+- **`hasMatchingPeer(r, slot, peerID)`**: All state-mutating room operations (`Leave`, `Dissolve`, `ReportMACFailure`, `KickAndReset`, `MarkVerifyReady`) validate `peerID` so a stale socket racing with a reconnected peer can never mutate or kick the new slot holder.
+
+---
+
+## 4. Layering, Single Sources of Truth & CI Gates
+
+- **Canonical `types/` & `lib/` entry points**: `ErrorCode` (`frontend/src/types/error.ts`, derived from `ERROR_CODES`) and `DerivedIdentity` (`frontend/src/types/identity.ts`) are imported exclusively from `types/` with no re-exports. Raster image MIME whitelists live solely in `frontend/src/lib/media.ts` and are reused by `storage/sanitize.ts` and `transfer/mediaThumbnail.ts`.
+- **Zero-dependency mechanical checks (`frontend/scripts/`)**: Instead of pulling heavy ESLint plugin trees for a handful of rules, three small Node scripts sharing `scripts/walk.mjs` run in `npm run check` and `.github/workflows/ci.yml`:
+  - `check-boundaries.mjs`: Enforces unidirectional layer imports (static, dynamic `import()`, and side-effect imports).
+  - `check-style.mjs`: Enforces bare `setTimeout`/`setInterval` (compatible with both browser and Node/Vitest without stubbing `window`).
+  - `check-error-codes.mjs`: Parses all Go `ERR_*` constants in `server/internal/errs/errs.go` and verifies every backend code is mapped in `frontend/src/types/error.ts`.
+- **Backend formatting gate**: `.github/workflows/ci.yml` runs `gofmt -l .` before `go vet` and `go test -race`.

@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-
-const SRC_ROOT = path.resolve(process.cwd(), "src");
+import { reportViolations, SRC_ROOT, walkSrcFiles } from "./walk.mjs";
 
 const FORBIDDEN_IMPORTS = {
   types: new Set(["errors", "logger", "config", "crypto", "transport", "transfer", "storage", "hooks", "components", "views"]),
@@ -13,23 +12,9 @@ const FORBIDDEN_IMPORTS = {
 
 const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)["']@\/([^/"']+)(?:\/[^"']*)?["']/gm;
 
-function walk(dir, out = []) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walk(full, out);
-    } else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
-      if (!entry.name.endsWith(".test.ts") && !entry.name.endsWith(".test.tsx")) {
-        out.push(full);
-      }
-    }
-  }
-  return out;
-}
-
 const violations = [];
 
-for (const file of walk(SRC_ROOT)) {
+for (const file of walkSrcFiles()) {
   const rel = path.relative(SRC_ROOT, file).replace(/\\/g, "/");
   const layer = rel.split("/")[0];
   const forbidden = FORBIDDEN_IMPORTS[layer];
@@ -46,9 +31,4 @@ for (const file of walk(SRC_ROOT)) {
   }
 }
 
-if (violations.length > 0) {
-  console.error("Architecture boundary violations found:\n" + violations.map((v) => `  - ${v}`).join("\n"));
-  process.exit(1);
-}
-
-console.log("Architecture boundary check passed.");
+reportViolations("Architecture boundary", violations);

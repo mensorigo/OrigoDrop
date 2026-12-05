@@ -1,8 +1,6 @@
 import { logger } from "@/logger/logger";
 import { ERROR_CODES, type ErrorCode } from "@/types/error";
 
-export type { ErrorCode };
-
 export class AppError extends Error {
   readonly code: ErrorCode;
   readonly recoverable: boolean;

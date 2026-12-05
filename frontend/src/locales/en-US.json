@@ -340,7 +340,7 @@
     "next": "Next"
   },
   "footer": {
-    "tos": "Illegal, infringing, or malicious transfers are prohibited · Memory-only E2EE with zero server retention",
+    "tos": "Illegal, infringing, or malicious transfers are prohibited · Memory-only E2EE with zero payload or key retention",
     "copyright": "© 2026 MensOrigo",
     "termsLink": "Terms of Use",
     "githubLink": "GitHub",

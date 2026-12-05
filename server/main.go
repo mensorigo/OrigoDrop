@@ -42,6 +42,15 @@ func main() {
 	extractor := middleware.NewClientIPExtractor(cfg.Server.TrustedProxies)
 	limiter := middleware.NewIPRateLimiter(cfg.RateLimit)
 	limiter.StartGC(bgCtx, cfg.RateLimit.CleanupInterval)
+	readLimiterCfg := cfg.RateLimit
+	if readLimiterCfg.RequestsPerMinute < 120 {
+		readLimiterCfg.RequestsPerMinute = 120
+	}
+	if readLimiterCfg.Burst < 40 {
+		readLimiterCfg.Burst = 40
+	}
+	readLimiter := middleware.NewIPRateLimiter(readLimiterCfg)
+	readLimiter.StartGC(bgCtx, readLimiterCfg.CleanupInterval)
 
 	reconnectSvc := reconnect.NewService(cfg.Room.ReconnectEnabled, cfg.Room.GracePeriod)
 	roomMgr := room.NewManagerWithReconnect(cfg.Room, cfg.Relay.RoomMaxFramesSec, log, reconnectSvc)
@@ -64,16 +73,16 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", handler.Health(roomMgr, &draining))
 	mux.Handle("GET /ws/room/{roomId}", limiter.Middleware(extractor)(wsHandler))
-	mux.Handle("GET /api/ice-servers", handler.ICE(
+	mux.Handle("GET /api/ice-servers", readLimiter.Middleware(extractor)(handler.ICE(
 		cfg.Server.STUNServers,
 		cfg.Relay.Enabled,
 		reconnectSvc.Enabled(),
 		reconnectSvc.GracePeriod().Milliseconds(),
-	))
-	mux.Handle("GET /api/stats", handler.GetStats(statStore, roomMgr))
+	)))
+	mux.Handle("GET /api/stats", readLimiter.Middleware(extractor)(handler.GetStats(statStore, roomMgr)))
 	mux.Handle("POST /api/stats/visit", limiter.Middleware(extractor)(handler.RecordVisitStat(statStore, roomMgr)))
 	mux.Handle("POST /api/stats/transfer", limiter.Middleware(extractor)(handler.RecordTransferStat(statStore, roomMgr)))
-	mux.Handle("GET /api/notices", notice.NewPublicHandler(noticeStore))
+	mux.Handle("GET /api/notices", readLimiter.Middleware(extractor)(notice.NewPublicHandler(noticeStore)))
 	if len(cfg.Server.AdminToken) >= notice.MinAdminTokenLength {
 		adminNotice := limiter.Middleware(extractor)(notice.NewAdminHandler(noticeStore, cfg.Server.AdminToken))
 		mux.Handle("POST /api/admin/notices", adminNotice)

@@ -42,6 +42,18 @@ describe("CreditWindow", () => {
     await assertion;
   });
 
+  it("enforces overall deadline even when peer trickles tiny credit grants", async () => {
+    const win = new CreditWindow(0);
+    const waiting = win.waitFor(1024, 100);
+    const assertion = expect(waiting).rejects.toThrow("ERR_CONN_INTERRUPTED");
+
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(30);
+      win.grant(1);
+    }
+    await assertion;
+  });
+
   it("wakes waiters immediately when aborted", async () => {
     const win = new CreditWindow(0);
     const waiting = win.waitFor(1024, 15_000);

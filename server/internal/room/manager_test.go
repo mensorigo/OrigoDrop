@@ -158,7 +158,7 @@ func TestMACFailureDestroysRoom(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		c := &mockConn{}
 		_, _ = mgr.Join(roomID, "10.0.0.2", c)
-		destroyed, kicked := mgr.ReportMACFailure(roomID, res1.Peer.Slot)
+		destroyed, kicked := mgr.ReportMACFailure(roomID, res1.Peer.Slot, res1.Peer.ID)
 		if kicked == nil {
 			t.Fatalf("expected peer to be kicked on failure %d", i)
 		}
