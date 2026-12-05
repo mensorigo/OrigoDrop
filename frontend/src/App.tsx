@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AppFooter } from "@/components/layout/AppFooter";
@@ -16,10 +16,11 @@ import { AnnouncementHost } from "@/features/announcements";
 import { useOrigoDrop } from "@/hooks/useOrigoDrop";
 import { useRoomFlow } from "@/hooks/useRoomFlow";
 import { useSiteStats } from "@/hooks/useSiteStats";
-import { AboutView } from "@/views/AboutView";
 import { EntryView } from "@/views/EntryView";
-import { TermsView } from "@/views/TermsView";
 import { WaitingRoomView } from "@/views/WaitingRoomView";
+
+const AboutView = lazy(() => import("@/views/AboutView").then((m) => ({ default: m.AboutView })));
+const TermsView = lazy(() => import("@/views/TermsView").then((m) => ({ default: m.TermsView })));
 
 function isInAppBrowser(): boolean {
   return /MicroMessenger|QQ\/|DingTalk|WeCom|AlipayClient/i.test(navigator.userAgent);
@@ -203,15 +204,19 @@ export function App() {
 
           <main className={isRoomStage ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"}>
             {subView === "about" ? (
-              <AboutView
-                inActiveRoom={Boolean(identity)}
-                onBack={() => openSubView("none")}
-              />
+              <Suspense fallback={null}>
+                <AboutView
+                  inActiveRoom={Boolean(identity)}
+                  onBack={() => openSubView("none")}
+                />
+              </Suspense>
             ) : subView === "terms" ? (
-              <TermsView
-                inActiveRoom={Boolean(identity)}
-                onBack={() => openSubView("none")}
-              />
+              <Suspense fallback={null}>
+                <TermsView
+                  inActiveRoom={Boolean(identity)}
+                  onBack={() => openSubView("none")}
+                />
+              </Suspense>
             ) : !identity || flowView === "entry" ? (
               <EntryView
                 stats={siteStats}

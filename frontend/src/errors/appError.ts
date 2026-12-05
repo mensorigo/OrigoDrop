@@ -2,6 +2,7 @@ import { logger } from "@/logger/logger";
 
 export type ErrorCode =
   | "ERR_BAD_REQUEST"
+  | "ERR_METHOD_NOT_ALLOWED"
   | "ERR_ORIGIN_FORBIDDEN"
   | "ERR_RATE_LIMITED"
   | "ERR_INVALID_ROOM_ID"
@@ -45,6 +46,7 @@ export class AppError extends Error {
 
 const KNOWN_CODES: ReadonlySet<string> = new Set<ErrorCode>([
   "ERR_BAD_REQUEST",
+  "ERR_METHOD_NOT_ALLOWED",
   "ERR_ORIGIN_FORBIDDEN",
   "ERR_RATE_LIMITED",
   "ERR_INVALID_ROOM_ID",

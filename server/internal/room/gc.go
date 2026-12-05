@@ -106,11 +106,8 @@ func (m *Manager) destroyLocked(r *Room, now time.Time) {
 	} else {
 		m.ipRooms[r.CreatorPrefix] = count - 1
 	}
-	if r.WasReady {
-		ttlRemaining := r.CreatedAt.Add(m.cfg.BlacklistTTL).Sub(now)
-		if ttlRemaining > 0 {
-			m.blacklist[r.ID] = now.Add(ttlRemaining)
-		}
+	if r.WasReady && m.cfg.BlacklistTTL > 0 {
+		m.blacklist[r.ID] = now.Add(m.cfg.BlacklistTTL)
 	}
 	m.log.Info("room destroyed", "room", logger.MaskRoomID(r.ID), "wasReady", r.WasReady)
 }

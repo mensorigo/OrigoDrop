@@ -372,6 +372,7 @@
     "ERR_ORIGIN_FORBIDDEN": "非法的连接来源。",
     "ERR_INVALID_ROOM_ID": "无效的房间标识。",
     "ERR_BAD_REQUEST": "请求参数无效。",
+    "ERR_METHOD_NOT_ALLOWED": "不支持的请求方法。",
     "ERR_INTERNAL": "服务端内部错误。",
     "ERR_UNKNOWN": "发生未知错误。"
   }

@@ -276,3 +276,28 @@ func TestReconnectIntentionalLeaveDissolvesImmediately(t *testing.T) {
 		t.Fatalf("expected room destroyed on intentional leave, got %d", mgr.ActiveRoomCount())
 	}
 }
+
+func TestBlacklistTTLStartsFromDestroyTime(t *testing.T) {
+	mgr := newTestManager()
+	roomID := "1234567890abcdef1234567890abcdef"
+
+	res1, _ := mgr.Join(roomID, "10.0.0.1", &mockConn{})
+	_, _ = mgr.Join(roomID, "10.0.0.2", &mockConn{})
+
+	res1.Room.Mu.Lock()
+	res1.Room.CreatedAt = time.Now().Add(-5*time.Hour - 59*time.Minute)
+	res1.Room.Mu.Unlock()
+
+	mgr.Dissolve(roomID, res1.Peer.Slot, res1.Peer.ID)
+
+	if !mgr.IsBlacklisted(roomID) {
+		t.Fatalf("expected long-lived room to remain blacklisted for full BlacklistTTL after destroy")
+	}
+
+	mgr.mu.RLock()
+	exp := mgr.blacklist[roomID]
+	mgr.mu.RUnlock()
+	if time.Until(exp) < 5*time.Hour+50*time.Minute {
+		t.Fatalf("expected blacklist expiration ~6h from destroy, got %v remaining", time.Until(exp))
+	}
+}

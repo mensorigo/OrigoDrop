@@ -66,7 +66,7 @@ export const appConfig: AppConfig = {
   sessionMemoryMaxBytes: envNumber("VITE_SESSION_MEMORY_MAX_BYTES", 4 * 1024 * 1024 * 1024),
   p2pConnectTimeoutMs: envNumber("VITE_P2P_TIMEOUT_MS", 9000),
   reconnectEnabled: envBool("VITE_ENABLE_RECONNECT", true),
-  appVersion: envString("VITE_APP_VERSION", "v1.2.3"),
+  appVersion: envString("VITE_APP_VERSION", "v1.2.4"),
   githubUrl: envString("VITE_GITHUB_URL", "https://github.com/mensorigo/OrigoDrop"),
   feedbackUrl: envString("VITE_FEEDBACK_URL", "https://github.com/mensorigo/OrigoDrop/issues"),
 };

@@ -372,6 +372,7 @@
     "ERR_ORIGIN_FORBIDDEN": "Forbidden origin.",
     "ERR_INVALID_ROOM_ID": "Invalid room identifier.",
     "ERR_BAD_REQUEST": "Invalid request.",
+    "ERR_METHOD_NOT_ALLOWED": "Method not allowed.",
     "ERR_INTERNAL": "Internal server error.",
     "ERR_UNKNOWN": "Unknown error occurred."
   }

@@ -89,7 +89,7 @@ docker compose up -d --build
 | `TRUSTED_PROXIES` | 可信反向代理网段（CIDR，逗号分隔） | `127.0.0.1/32,::1/128` |
 | `ENABLE_RELAY` | 是否开启直连受阻时的 WSS 加密中继 | `true` |
 | `ADMIN_TOKEN` | 启用远程公告接口 `POST/DELETE /api/admin/notices` 的 Bearer 密钥（为空或少于 16 位则关闭） | 空 |
-| `VITE_APP_VERSION` | 前端构建时页脚显示版本号 | `v1.2.3` |
+| `VITE_APP_VERSION` | 前端构建时页脚显示版本号 | `v1.2.4` |
 
 > 生产环境请启用 HTTPS / WSS（WebCrypto 与 WebRTC 依赖安全上下文），并在反向代理中开启 WebSocket 转发。后端零断连升级可配合 `GET /healthz`（排空期间返回 `503`）与 Caddy/Nginx 蓝绿上游实现。常用部署模板见 [`.env.example`](.env.example)，GitHub Actions 单二进制自动部署见 [`docs/DEPLOY.md`](docs/DEPLOY.md)，更多参数见 [`server/internal/config/config.go`](server/internal/config/config.go)。
 
