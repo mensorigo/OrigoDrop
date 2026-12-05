@@ -17,6 +17,11 @@ func (m *Manager) GC(now time.Time) {
 		}
 	}
 
+	expiredGrace := make(map[string]bool)
+	for _, rid := range m.reconnect.Expire(now) {
+		expiredGrace[rid] = true
+	}
+
 	for _, r := range m.rooms {
 		r.Mu.Lock()
 		timedOut := false
@@ -28,21 +33,24 @@ func (m *Manager) GC(now time.Time) {
 			}
 		}
 
+		graceExpired := expiredGrace[r.ID] && len(r.Peers) < 2
+		hasGrace := m.reconnect.HasActive(r.ID, now)
+
 		shouldDestroy := false
-		if timedOut && r.WasReady {
+		if (timedOut || graceExpired) && r.WasReady {
 			shouldDestroy = true
 		} else if now.Sub(r.CreatedAt) > m.cfg.MaxTTL {
 			shouldDestroy = true
 		} else if !r.WasReady && len(r.Peers) < 2 && now.Sub(r.CreatedAt) > m.cfg.WaitPeerTimeout {
 			shouldDestroy = true
-		} else if len(r.Peers) == 0 {
+		} else if len(r.Peers) == 0 && !hasGrace {
 			shouldDestroy = true
 		}
 
 		if shouldDestroy {
 			closeCode := 4008
 			closeReason := "room_expired"
-			if timedOut && r.WasReady {
+			if (timedOut || graceExpired) && r.WasReady {
 				closeCode = 4025
 				closeReason = "ERR_CONN_INTERRUPTED"
 			}
@@ -91,6 +99,7 @@ func (m *Manager) IsBlacklisted(roomID string) bool {
 }
 
 func (m *Manager) destroyLocked(r *Room, now time.Time) {
+	m.reconnect.ClearRoom(r.ID)
 	delete(m.rooms, r.ID)
 	if count := m.ipRooms[r.CreatorPrefix]; count <= 1 {
 		delete(m.ipRooms, r.CreatorPrefix)

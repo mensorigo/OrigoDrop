@@ -17,13 +17,14 @@ type PeerConn interface {
 }
 
 type Peer struct {
-	ID       string
-	Slot     string
-	IPPrefix string
-	Conn     PeerConn
-	LastPong time.Time
-	JoinedAt time.Time
-	MsgRate  *rate.Limiter
+	ID          string
+	Slot        string
+	ResumeToken string
+	IPPrefix    string
+	Conn        PeerConn
+	LastPong    time.Time
+	JoinedAt    time.Time
+	MsgRate     *rate.Limiter
 }
 
 type Room struct {
@@ -43,15 +44,26 @@ type JoinResult struct {
 	Room      *Room
 	Peer      *Peer
 	PeerCount int
+	Restored  bool
+}
+
+type LeaveResult struct {
+	Remaining    *Peer
+	Dissolved    bool
+	Reconnecting bool
+	GraceMs      int64
 }
 
 type Envelope struct {
-	V         int       `json:"v"`
-	Type      string    `json:"type"`
-	Role      string    `json:"role,omitempty"`
-	PeerCount int       `json:"peerCount,omitempty"`
-	Pub       string    `json:"pub,omitempty"`
-	MAC       string    `json:"mac,omitempty"`
-	Frame     string    `json:"frame,omitempty"`
-	Code      errs.Code `json:"code,omitempty"`
+	V           int       `json:"v"`
+	Type        string    `json:"type"`
+	Role        string    `json:"role,omitempty"`
+	PeerCount   int       `json:"peerCount,omitempty"`
+	ResumeToken string    `json:"resumeToken,omitempty"`
+	Restored    bool      `json:"restored,omitempty"`
+	GraceMs     int64     `json:"graceMs,omitempty"`
+	Pub         string    `json:"pub,omitempty"`
+	MAC         string    `json:"mac,omitempty"`
+	Frame       string    `json:"frame,omitempty"`
+	Code        errs.Code `json:"code,omitempty"`
 }

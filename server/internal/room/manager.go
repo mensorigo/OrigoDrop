@@ -12,25 +12,35 @@ import (
 	"livedrop/server/internal/config"
 	"livedrop/server/internal/errs"
 	"livedrop/server/internal/logger"
+	"livedrop/server/internal/reconnect"
 )
 
 type Manager struct {
-	mu          sync.RWMutex
-	rooms       map[string]*Room
-	ipRooms     map[string]int
-	blacklist   map[string]time.Time
-	cfg         config.RoomConfig
-	relayCfg    config.RelayConfig
-	log         *slog.Logger
+	mu        sync.RWMutex
+	rooms     map[string]*Room
+	ipRooms   map[string]int
+	blacklist map[string]time.Time
+	cfg       config.RoomConfig
+	relayCfg  config.RelayConfig
+	reconnect reconnect.Service
+	log       *slog.Logger
 }
 
 func NewManager(cfg config.RoomConfig, relayCfg config.RelayConfig, log *slog.Logger) *Manager {
+	return NewManagerWithReconnect(cfg, relayCfg, log, reconnect.NewService(cfg.ReconnectEnabled, cfg.GracePeriod))
+}
+
+func NewManagerWithReconnect(cfg config.RoomConfig, relayCfg config.RelayConfig, log *slog.Logger, svc reconnect.Service) *Manager {
+	if svc == nil {
+		svc = reconnect.NewService(false, 0)
+	}
 	return &Manager{
 		rooms:     make(map[string]*Room),
 		ipRooms:   make(map[string]int),
 		blacklist: make(map[string]time.Time),
 		cfg:       cfg,
 		relayCfg:  relayCfg,
+		reconnect: svc,
 		log:       log,
 	}
 }
@@ -50,6 +60,10 @@ func IsValidRoomID(id string) bool {
 }
 
 func (m *Manager) Join(roomID, ipPrefix string, conn PeerConn) (*JoinResult, *errs.AppError) {
+	return m.JoinWithResume(roomID, ipPrefix, conn, "", "")
+}
+
+func (m *Manager) JoinWithResume(roomID, ipPrefix string, conn PeerConn, reconnectSlot, reconnectToken string) (*JoinResult, *errs.AppError) {
 	if !IsValidRoomID(roomID) {
 		e := errs.InvalidRoomID
 		return nil, &e
@@ -96,37 +110,49 @@ func (m *Manager) Join(roomID, ipPrefix string, conn PeerConn) (*JoinResult, *er
 	r.Mu.Lock()
 	defer r.Mu.Unlock()
 
-	if len(r.Peers) >= 2 {
-		e := errs.RoomFull
-		return nil, &e
+	restored := false
+	slot := "host"
+	if reconnectSlot != "" && reconnectToken != "" && m.reconnect.Claim(roomID, reconnectSlot, reconnectToken, now) {
+		slot = reconnectSlot
+		restored = true
 	}
 
-	slot := "host"
-	if _, hasHost := r.Peers["host"]; hasHost {
-		slot = "guest"
+	if !restored {
+		reserved := m.reconnect.ActiveSlots(roomID, now)
+		if len(r.Peers)+len(reserved) >= 2 {
+			e := errs.RoomFull
+			return nil, &e
+		}
+		if _, hasHost := r.Peers["host"]; hasHost || reserved["host"] {
+			slot = "guest"
+		}
 	}
 
 	peer := &Peer{
-		ID:       randomHex(8),
-		Slot:     slot,
-		IPPrefix: ipPrefix,
-		Conn:     conn,
-		LastPong: now,
-		JoinedAt: now,
-		MsgRate:  rate.NewLimiter(rate.Limit(m.relayCfg.RoomMaxFramesSec), m.relayCfg.RoomMaxFramesSec*2),
+		ID:          randomHex(8),
+		Slot:        slot,
+		ResumeToken: m.reconnect.NewToken(),
+		IPPrefix:    ipPrefix,
+		Conn:        conn,
+		LastPong:    now,
+		JoinedAt:    now,
+		MsgRate:     rate.NewLimiter(rate.Limit(m.relayCfg.RoomMaxFramesSec), m.relayCfg.RoomMaxFramesSec*2),
 	}
 	r.Peers[slot] = peer
-	r.VerifyReady = make(map[string]bool, 2)
+	if !restored {
+		r.VerifyReady = make(map[string]bool, 2)
+	}
 	if len(r.Peers) == 2 {
 		r.WasReady = true
 	}
 
-	m.log.Info("peer joined", "room", logger.MaskRoomID(roomID), "slot", slot, "count", len(r.Peers))
+	m.log.Info("peer joined", "room", logger.MaskRoomID(roomID), "slot", slot, "count", len(r.Peers), "restored", restored)
 
 	return &JoinResult{
 		Room:      r,
 		Peer:      peer,
 		PeerCount: len(r.Peers),
+		Restored:  restored,
 	}, nil
 }
 
@@ -169,33 +195,43 @@ func clearPeersAndDissolve(r *Room) {
 	}
 }
 
-func (m *Manager) Leave(roomID, slot, peerID string) (remaining *Peer, dissolved bool) {
+func (m *Manager) Leave(roomID, slot, peerID string, intentional bool) LeaveResult {
+	var res LeaveResult
 	m.withRoomWrite(roomID, func(r *Room, now time.Time) {
 		if !hasMatchingPeer(r, slot, peerID) {
 			return
 		}
+		leaving := r.Peers[slot]
 		delete(r.Peers, slot)
 		if r.VerifyReady != nil {
 			delete(r.VerifyReady, slot)
 		}
 
 		for _, other := range r.Peers {
-			remaining = other
+			res.Remaining = other
 			break
 		}
 
-		if r.WasReady || remaining != nil {
+		if !intentional && r.WasReady && m.reconnect.Enabled() && leaving.ResumeToken != "" {
+			if _, ok := m.reconnect.Reserve(roomID, slot, leaving.ResumeToken, now); ok {
+				res.Reconnecting = true
+				res.GraceMs = m.reconnect.GracePeriod().Milliseconds()
+				return
+			}
+		}
+
+		if r.WasReady || res.Remaining != nil {
 			clearPeersAndDissolve(r)
 			m.destroyLocked(r, now)
-			dissolved = true
+			res.Dissolved = true
 			return
 		}
 
-		if len(r.Peers) == 0 {
+		if len(r.Peers) == 0 && !m.reconnect.HasActive(roomID, now) {
 			m.destroyLocked(r, now)
 		}
 	})
-	return remaining, dissolved
+	return res
 }
 
 func (m *Manager) Dissolve(roomID, actorSlot, peerID string) (other *Peer) {
@@ -245,6 +281,7 @@ func (m *Manager) KickAndReset(roomID, actorSlot string) (other *Peer) {
 		}
 		r.VerifyReady = make(map[string]bool, 2)
 		r.WasReady = false
+		m.reconnect.ClearRoom(roomID)
 		m.log.Info("room reset by peer", "room", logger.MaskRoomID(roomID), "at", now.Unix())
 	})
 	return other

@@ -1,0 +1,194 @@
+import { normalizeError, type ErrorCode } from "@/errors/appError";
+import type { SignalEnvelope } from "@/types/protocol";
+
+export interface RuntimeTransportConfig {
+  iceServers: RTCIceServer[];
+  relayEnabled: boolean;
+  reconnectEnabled: boolean;
+  reconnectGraceMs: number;
+}
+
+export interface RoomSignalResume {
+  slot: "host" | "guest";
+  token: string;
+}
+
+export interface RoomSignalClientCallbacks {
+  onEnvelope: (msg: SignalEnvelope) => Promise<void>;
+  onBinary: (data: Uint8Array) => Promise<void>;
+  onSocketError: () => void;
+  onSocketClose: (ev: CloseEvent) => void;
+  onJoinTimeout: () => void;
+  onUnhandledError: (err: ReturnType<typeof normalizeError>) => void;
+}
+
+const CLOSE_REASON_CODES: Record<number, ErrorCode> = {
+  4023: "ERR_KICKED",
+  4024: "ERR_ROOM_DISSOLVED",
+  4025: "ERR_CONN_INTERRUPTED",
+};
+
+const FALLBACK_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+
+export function resolveCloseErrorCode(ev: CloseEvent): ErrorCode | null {
+  if (CLOSE_REASON_CODES[ev.code]) {
+    return CLOSE_REASON_CODES[ev.code];
+  }
+  if (
+    ev.reason === "ERR_CONN_INTERRUPTED" ||
+    ev.reason === "ERR_ROOM_DISSOLVED" ||
+    ev.reason === "ERR_KICKED"
+  ) {
+    return ev.reason;
+  }
+  return null;
+}
+
+export async function fetchRuntimeTransportConfig(
+  parentSignal: AbortSignal,
+): Promise<RuntimeTransportConfig> {
+  const iceCtrl = new AbortController();
+  const onAbort = () => iceCtrl.abort();
+  parentSignal.addEventListener("abort", onAbort);
+  const timer = window.setTimeout(() => iceCtrl.abort(), 2500);
+  try {
+    const res = await fetch("/api/ice-servers", { signal: iceCtrl.signal });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        iceServers: RTCIceServer[];
+        relayEnabled: boolean;
+        reconnectEnabled?: boolean;
+        reconnectGraceMs?: number;
+      };
+      return {
+        iceServers: json.iceServers,
+        relayEnabled: json.relayEnabled,
+        reconnectEnabled: Boolean(json.reconnectEnabled),
+        reconnectGraceMs: json.reconnectGraceMs ?? 0,
+      };
+    }
+  } catch {
+    void 0;
+  } finally {
+    window.clearTimeout(timer);
+    parentSignal.removeEventListener("abort", onAbort);
+  }
+  return {
+    iceServers: FALLBACK_ICE_SERVERS,
+    relayEnabled: true,
+    reconnectEnabled: false,
+    reconnectGraceMs: 0,
+  };
+}
+
+export class RoomSignalClient {
+  private ws: WebSocket | null = null;
+  private joinTimer: number | null = null;
+  private msgQueue: Promise<void> = Promise.resolve();
+
+  socket(): WebSocket | null {
+    return this.ws;
+  }
+
+  open(
+    roomId: string,
+    resume: RoomSignalResume | null,
+    signal: AbortSignal,
+    callbacks: RoomSignalClientCallbacks,
+  ): WebSocket {
+    this.close();
+    this.msgQueue = Promise.resolve();
+
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const params = new URLSearchParams();
+    if (resume) {
+      params.set("slot", resume.slot);
+      params.set("token", resume.token);
+    }
+    const query = params.toString();
+    const wsUrl = `${proto}//${window.location.host}/ws/room/${roomId}${query ? `?${query}` : ""}`;
+    const ws = new WebSocket(wsUrl);
+    ws.binaryType = "arraybuffer";
+    this.ws = ws;
+
+    if (!resume) {
+      this.joinTimer = window.setTimeout(() => {
+        this.joinTimer = null;
+        if (!signal.aborted) {
+          callbacks.onJoinTimeout();
+        }
+      }, 8000);
+    }
+
+    ws.onmessage = (event) => {
+      this.enqueue(
+        async () => {
+          if (signal.aborted) return;
+          if (event.data instanceof ArrayBuffer) {
+            await callbacks.onBinary(new Uint8Array(event.data));
+            return;
+          }
+          const msg = JSON.parse(event.data as string) as SignalEnvelope;
+          await callbacks.onEnvelope(msg);
+        },
+        callbacks.onUnhandledError,
+      );
+    };
+
+    ws.onerror = () => {
+      callbacks.onSocketError();
+    };
+
+    ws.onclose = (ev) => {
+      if (this.ws !== ws) return;
+      this.clearJoinTimer();
+      callbacks.onSocketClose(ev);
+    };
+
+    return ws;
+  }
+
+  enqueue(
+    task: () => Promise<void>,
+    onError: (err: ReturnType<typeof normalizeError>) => void,
+  ): void {
+    this.msgQueue = this.msgQueue.then(task).catch((e) => onError(normalizeError(e)));
+  }
+
+  sendEnvelope(env: SignalEnvelope): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify(env));
+      } catch {
+        void 0;
+      }
+    }
+  }
+
+  clearJoinTimer(): void {
+    if (this.joinTimer !== null) {
+      window.clearTimeout(this.joinTimer);
+      this.joinTimer = null;
+    }
+  }
+
+  close(closeCode?: number): void {
+    this.clearJoinTimer();
+    if (!this.ws) return;
+    const old = this.ws;
+    this.ws = null;
+    old.onopen = null;
+    old.onmessage = null;
+    old.onerror = null;
+    old.onclose = null;
+    try {
+      if (closeCode !== undefined) {
+        old.close(closeCode);
+      } else {
+        old.close();
+      }
+    } catch {
+      void 0;
+    }
+  }
+}

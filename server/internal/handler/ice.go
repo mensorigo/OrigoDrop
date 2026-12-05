@@ -12,12 +12,14 @@ type ICEServer struct {
 }
 
 type ICEResponse struct {
-	V          int         `json:"v"`
-	ICEServers []ICEServer `json:"iceServers"`
-	Relay      bool        `json:"relayEnabled"`
+	V                int         `json:"v"`
+	ICEServers       []ICEServer `json:"iceServers"`
+	Relay            bool        `json:"relayEnabled"`
+	ReconnectEnabled bool        `json:"reconnectEnabled"`
+	ReconnectGraceMs int64       `json:"reconnectGraceMs"`
 }
 
-func ICE(stunServers []string, relayEnabled bool) http.HandlerFunc {
+func ICE(stunServers []string, relayEnabled bool, reconnectEnabled bool, reconnectGraceMs int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			errs.WriteHTTP(w, errs.MethodNotAllowed)
@@ -30,9 +32,11 @@ func ICE(stunServers []string, relayEnabled bool) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(ICEResponse{
-			V:          1,
-			ICEServers: servers,
-			Relay:      relayEnabled,
+			V:                1,
+			ICEServers:       servers,
+			Relay:            relayEnabled,
+			ReconnectEnabled: reconnectEnabled,
+			ReconnectGraceMs: reconnectGraceMs,
 		})
 	}
 }

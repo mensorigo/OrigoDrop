@@ -11,6 +11,7 @@ export interface AppConfig {
   readonly autoReceiveMaxBytes: number;
   readonly sessionMemoryMaxBytes: number;
   readonly p2pConnectTimeoutMs: number;
+  readonly reconnectEnabled: boolean;
   readonly appVersion: string;
   readonly githubUrl: string;
   readonly feedbackUrl: string;
@@ -35,6 +36,16 @@ function envString(key: string, fallback: string): string {
   return fallback;
 }
 
+function envBool(key: string, fallback: boolean): boolean {
+  const raw = import.meta.env[key];
+  if (typeof raw === "string") {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === "true" || normalized === "1") return true;
+    if (normalized === "false" || normalized === "0") return false;
+  }
+  return fallback;
+}
+
 function envLogLevel(): LogLevel {
   const raw = envString("VITE_LOG_LEVEL", import.meta.env.PROD ? "warn" : "debug");
   if (raw === "debug" || raw === "info" || raw === "warn" || raw === "error" || raw === "silent") {
@@ -54,7 +65,8 @@ export const appConfig: AppConfig = {
   autoReceiveMaxBytes: envNumber("VITE_AUTO_RECEIVE_MAX_BYTES", 50 * 1024 * 1024),
   sessionMemoryMaxBytes: envNumber("VITE_SESSION_MEMORY_MAX_BYTES", 4 * 1024 * 1024 * 1024),
   p2pConnectTimeoutMs: envNumber("VITE_P2P_TIMEOUT_MS", 9000),
-  appVersion: envString("VITE_APP_VERSION", "v1.2.1"),
+  reconnectEnabled: envBool("VITE_ENABLE_RECONNECT", true),
+  appVersion: envString("VITE_APP_VERSION", "v1.2.2"),
   githubUrl: envString("VITE_GITHUB_URL", "https://github.com/mensorigo/OrigoDrop"),
   feedbackUrl: envString("VITE_FEEDBACK_URL", "https://github.com/mensorigo/OrigoDrop/issues"),
 };

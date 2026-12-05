@@ -15,6 +15,7 @@ import (
 	"livedrop/server/internal/logger"
 	"livedrop/server/internal/middleware"
 	"livedrop/server/internal/notice"
+	"livedrop/server/internal/reconnect"
 	"livedrop/server/internal/room"
 	"livedrop/server/internal/stats"
 	"livedrop/server/internal/ws"
@@ -39,8 +40,9 @@ func main() {
 	limiter := middleware.NewIPRateLimiter(cfg.RateLimit)
 	limiter.StartGC(bgCtx, cfg.RateLimit.CleanupInterval)
 
-	roomMgr := room.NewManager(cfg.Room, cfg.Relay, log)
-	roomMgr.StartGC(bgCtx, 30*time.Second)
+	reconnectSvc := reconnect.NewService(cfg.Room.ReconnectEnabled, cfg.Room.GracePeriod)
+	roomMgr := room.NewManagerWithReconnect(cfg.Room, cfg.Relay, log, reconnectSvc)
+	roomMgr.StartGC(bgCtx, 5*time.Second)
 
 	statStore, err := stats.NewStoreWithFile(cfg.Server.StatsFile)
 	if err != nil {
@@ -59,7 +61,12 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", handler.Health(roomMgr, &draining))
 	mux.Handle("GET /ws/room/{roomId}", limiter.Middleware(extractor)(wsHandler))
-	mux.Handle("GET /api/ice-servers", handler.ICE(cfg.Server.STUNServers, cfg.Relay.Enabled))
+	mux.Handle("GET /api/ice-servers", handler.ICE(
+		cfg.Server.STUNServers,
+		cfg.Relay.Enabled,
+		reconnectSvc.Enabled(),
+		reconnectSvc.GracePeriod().Milliseconds(),
+	))
 	mux.Handle("GET /api/stats", handler.GetStats(statStore, roomMgr))
 	mux.Handle("POST /api/stats/visit", limiter.Middleware(extractor)(handler.RecordVisitStat(statStore, roomMgr)))
 	mux.Handle("POST /api/stats/transfer", limiter.Middleware(extractor)(handler.RecordTransferStat(statStore, roomMgr)))

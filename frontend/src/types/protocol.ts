@@ -6,6 +6,7 @@ export type RoomState =
   | "waiting_peer"
   | "negotiating_key"
   | "ready"
+  | "reconnecting"
   | "closed"
   | "error";
 
@@ -20,8 +21,16 @@ export type TransportState =
 export type CryptoRole = "A" | "B";
 
 export type SignalEnvelope =
-  | { v: 1; type: "joined"; role: "host" | "guest"; peerCount: number }
-  | { v: 1; type: "peer_joined"; peerCount: number }
+  | {
+      v: 1;
+      type: "joined";
+      role: "host" | "guest";
+      peerCount: number;
+      resumeToken?: string;
+      restored?: boolean;
+    }
+  | { v: 1; type: "peer_joined"; peerCount: number; restored?: boolean }
+  | { v: 1; type: "peer_reconnecting"; graceMs?: number }
   | { v: 1; type: "peer_left" }
   | { v: 1; type: "room_reset" }
   | { v: 1; type: "ecdh_pub"; pub: string }

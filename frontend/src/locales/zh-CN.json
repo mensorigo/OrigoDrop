@@ -171,7 +171,8 @@
     "compactP2p": "P2P",
     "compactRelay": "中继",
     "compactProbing": "探测中",
-    "compactOffline": "断开"
+    "compactOffline": "断开",
+    "reconnectingBanner": "网络波动，正在自动重连…"
   },
   "about": {
     "badge": "关于 · 架构与工作原理",

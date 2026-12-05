@@ -1,5 +1,7 @@
 import gsap from "gsap";
+import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ChatComposer, type PendingFileItem } from "@/components/room/ChatComposer";
 import { ChatFeed } from "@/components/room/ChatFeed";
 import { RoomDropOverlay } from "@/components/room/RoomDropOverlay";
@@ -45,6 +47,7 @@ export function RoomStage({
   getTransferMemoryBytes,
   onOpenExternalUrl,
 }: RoomStageProps) {
+  const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 1024,
@@ -145,6 +148,16 @@ export function RoomStage({
       />
 
       <div className="room-stage-chat relative flex min-h-0 flex-1 flex-col">
+        {roomState === "reconnecting" && (
+          <div
+            className={`pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center transition-[padding] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${columnOffsetClass}`}
+          >
+            <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-50/95 px-3.5 py-1.5 text-xs font-medium text-amber-800 shadow-sm backdrop-blur-md dark:border-amber-400/25 dark:bg-amber-950/85 dark:text-amber-200">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>{t("room.reconnectingBanner")}</span>
+            </div>
+          </div>
+        )}
         <ChatFeed
           messages={messages}
           columnOffsetClass={columnOffsetClass}

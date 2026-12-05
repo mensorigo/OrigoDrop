@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        VITE_APP_VERSION: "${VITE_APP_VERSION:-v1.2.1}"
+        VITE_APP_VERSION: "${VITE_APP_VERSION:-v1.2.2}"
         VITE_GITHUB_URL: "${VITE_GITHUB_URL:-https://github.com/mensorigo/OrigoDrop}"
         VITE_FEEDBACK_URL: "${VITE_FEEDBACK_URL:-https://github.com/mensorigo/OrigoDrop/issues}"
     container_name: origodrop

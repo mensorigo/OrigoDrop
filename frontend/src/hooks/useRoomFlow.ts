@@ -78,7 +78,7 @@ export function useRoomFlow({
       return;
     }
 
-    if (hasMessages) {
+    if (hasMessages || (enteredRoomRef.current && (roomState === "reconnecting" || roomState === "negotiating_key" || roomState === "ready"))) {
       enteredRoomRef.current = true;
       setEnteredRoom(true);
       return;

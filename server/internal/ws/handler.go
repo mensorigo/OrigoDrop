@@ -97,7 +97,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(h.cfg.Relay.MaxFrameBytes)
 	wrapper := &wsConnWrapper{conn: conn}
 
-	joined, appErr := h.rooms.Join(roomID, ipPrefix, wrapper)
+	reconnectSlot := r.URL.Query().Get("slot")
+	reconnectToken := r.URL.Query().Get("token")
+	joined, appErr := h.rooms.JoinWithResume(roomID, ipPrefix, wrapper, reconnectSlot, reconnectToken)
 	if appErr != nil {
 		h.sendErrorAndClose(wrapper, *appErr)
 		return
@@ -106,19 +108,31 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
+	var intentionalLeave atomic.Bool
+
 	defer func() {
-		remaining, dissolved := h.rooms.Leave(roomID, joined.Peer.Slot, joined.Peer.ID)
-		if remaining != nil && dissolved {
-			h.sendEnvelope(remaining.Conn, room.Envelope{V: 1, Type: "room_dissolved"})
-			_ = remaining.Conn.Close(errs.RoomDissolved.WSCode, string(errs.RoomDissolved.Code))
+		leaveRes := h.rooms.Leave(roomID, joined.Peer.Slot, joined.Peer.ID, intentionalLeave.Load())
+		if leaveRes.Remaining != nil {
+			if leaveRes.Reconnecting {
+				h.sendEnvelope(leaveRes.Remaining.Conn, room.Envelope{
+					V:       1,
+					Type:    "peer_reconnecting",
+					GraceMs: leaveRes.GraceMs,
+				})
+			} else if leaveRes.Dissolved {
+				h.sendEnvelope(leaveRes.Remaining.Conn, room.Envelope{V: 1, Type: "room_dissolved"})
+				_ = leaveRes.Remaining.Conn.Close(errs.RoomDissolved.WSCode, string(errs.RoomDissolved.Code))
+			}
 		}
 	}()
 
 	h.sendEnvelope(wrapper, room.Envelope{
-		V:         1,
-		Type:      "joined",
-		Role:      joined.Peer.Slot,
-		PeerCount: joined.PeerCount,
+		V:           1,
+		Type:        "joined",
+		Role:        joined.Peer.Slot,
+		PeerCount:   joined.PeerCount,
+		ResumeToken: joined.Peer.ResumeToken,
+		Restored:    joined.Restored,
 	})
 
 	if other := h.findOtherPeer(joined.Room, joined.Peer.Slot); other != nil {
@@ -126,17 +140,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			V:         1,
 			Type:      "peer_joined",
 			PeerCount: joined.PeerCount,
+			Restored:  joined.Restored,
 		})
 	}
 
 	h.startPingLoop(ctx, joined.Room.ID, joined.Peer)
-	h.readLoop(ctx, joined.Room, joined.Peer)
+	h.readLoop(ctx, joined.Room, joined.Peer, &intentionalLeave)
 }
 
-func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer) {
+func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer, intentionalLeave *atomic.Bool) {
 	for {
 		msgType, data, err := peer.Conn.(*wsConnWrapper).conn.Read(ctx)
 		if err != nil {
+			status := websocket.CloseStatus(err)
+			if status == websocket.StatusNormalClosure || status == websocket.StatusGoingAway {
+				intentionalLeave.Store(true)
+			}
 			return
 		}
 
@@ -177,6 +196,7 @@ func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer) 
 				return
 			}
 		case "leave_room":
+			intentionalLeave.Store(true)
 			return
 		case "handshake_timeout":
 			if other := h.rooms.Dissolve(rm.ID, peer.Slot, peer.ID); other != nil {

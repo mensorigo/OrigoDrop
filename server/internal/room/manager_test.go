@@ -26,13 +26,14 @@ func (m *mockConn) Close(code int, reason string) error {
 	return nil
 }
 
-func newTestManager() *Manager {
+func newTestManagerWithReconnect(reconnectEnabled bool) *Manager {
 	cfg := config.RoomConfig{
 		MaxRooms:         100,
 		MaxRoomsPerIP:    3,
 		WaitPeerTimeout:  10 * time.Minute,
 		HeartbeatTimeout: 60 * time.Second,
 		MaxTTL:           6 * time.Hour,
+		ReconnectEnabled: reconnectEnabled,
 		GracePeriod:      20 * time.Second,
 		MaxMACFailures:   5,
 		BlacklistTTL:     6 * time.Hour,
@@ -46,6 +47,10 @@ func newTestManager() *Manager {
 	}
 	log := logger.NewWithWriter(config.LogConfig{Level: "error"}, io.Discard)
 	return NewManager(cfg, relayCfg, log)
+}
+
+func newTestManager() *Manager {
+	return newTestManagerWithReconnect(false)
 }
 
 func TestJoinTwoPeerLockAndBlacklist(t *testing.T) {
@@ -67,8 +72,8 @@ func TestJoinTwoPeerLockAndBlacklist(t *testing.T) {
 		t.Fatalf("expected ERR_ROOM_FULL for 3rd peer, got %v", err3)
 	}
 
-	mgr.Leave(roomID, res1.Peer.Slot, res1.Peer.ID)
-	mgr.Leave(roomID, res2.Peer.Slot, res2.Peer.ID)
+	mgr.Leave(roomID, res1.Peer.Slot, res1.Peer.ID, true)
+	mgr.Leave(roomID, res2.Peer.Slot, res2.Peer.ID, true)
 	mgr.GC(time.Now().Add(25 * time.Second))
 
 	if !mgr.IsBlacklisted(roomID) {
@@ -105,9 +110,9 @@ func TestLeaveDissolvesPairedRoomImmediately(t *testing.T) {
 	res1, _ := mgr.Join(roomID, "10.0.0.1", &mockConn{})
 	res2, _ := mgr.Join(roomID, "10.0.0.2", &mockConn{})
 
-	remaining, dissolved := mgr.Leave(roomID, res2.Peer.Slot, res2.Peer.ID)
-	if !dissolved || remaining == nil || remaining.ID != res1.Peer.ID {
-		t.Fatalf("expected immediate dissolve notifying remaining peer, got remaining=%v dissolved=%v", remaining, dissolved)
+	leaveRes := mgr.Leave(roomID, res2.Peer.Slot, res2.Peer.ID, true)
+	if !leaveRes.Dissolved || leaveRes.Remaining == nil || leaveRes.Remaining.ID != res1.Peer.ID {
+		t.Fatalf("expected immediate dissolve notifying remaining peer, got %+v", leaveRes)
 	}
 
 	if mgr.ActiveRoomCount() != 0 {
@@ -208,5 +213,66 @@ func TestDissolveNotifiesOtherPeer(t *testing.T) {
 	}
 	if !mgr.IsBlacklisted(roomID) {
 		t.Fatalf("expected dissolved room to be blacklisted")
+	}
+}
+
+func TestReconnectReserveClaimAndGraceExpiry(t *testing.T) {
+	mgr := newTestManagerWithReconnect(true)
+	roomID := "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+
+	c1 := &mockConn{}
+	c2 := &mockConn{}
+	res1, _ := mgr.Join(roomID, "10.0.0.1", c1)
+	res2, _ := mgr.Join(roomID, "10.0.0.2", c2)
+
+	if res2.Peer.ResumeToken == "" {
+		t.Fatal("expected resume token when reconnect is enabled")
+	}
+
+	leaveRes := mgr.Leave(roomID, res2.Peer.Slot, res2.Peer.ID, false)
+	if !leaveRes.Reconnecting || leaveRes.Dissolved || leaveRes.Remaining == nil || leaveRes.Remaining.ID != res1.Peer.ID {
+		t.Fatalf("expected reconnecting state on unexpected disconnect, got %+v", leaveRes)
+	}
+	if mgr.ActiveRoomCount() != 1 {
+		t.Fatalf("expected room kept alive during grace period, got %d", mgr.ActiveRoomCount())
+	}
+
+	if _, fullErr := mgr.Join(roomID, "10.0.0.3", &mockConn{}); fullErr == nil || fullErr.Code != errs.ErrRoomFull {
+		t.Fatalf("expected reserved slot to block 3rd peer, got %v", fullErr)
+	}
+
+	c2New := &mockConn{}
+	rejoined, err := mgr.JoinWithResume(roomID, "10.0.0.2", c2New, res2.Peer.Slot, res2.Peer.ResumeToken)
+	if err != nil || !rejoined.Restored || rejoined.Peer.Slot != res2.Peer.Slot || rejoined.PeerCount != 2 {
+		t.Fatalf("expected slot restored on valid resume token, got res=%+v err=%v", rejoined, err)
+	}
+
+	leaveRes2 := mgr.Leave(roomID, rejoined.Peer.Slot, rejoined.Peer.ID, false)
+	if !leaveRes2.Reconnecting {
+		t.Fatalf("expected second unexpected disconnect to enter grace period, got %+v", leaveRes2)
+	}
+
+	mgr.GC(time.Now().Add(25 * time.Second))
+	if !c1.closed || c1.code != 4025 || c1.reason != "ERR_CONN_INTERRUPTED" {
+		t.Fatalf("expected surviving peer closed with 4025/ERR_CONN_INTERRUPTED after grace expiry, got closed=%v code=%d reason=%s", c1.closed, c1.code, c1.reason)
+	}
+	if mgr.ActiveRoomCount() != 0 {
+		t.Fatalf("expected room destroyed after grace expiry, got %d", mgr.ActiveRoomCount())
+	}
+}
+
+func TestReconnectIntentionalLeaveDissolvesImmediately(t *testing.T) {
+	mgr := newTestManagerWithReconnect(true)
+	roomID := "ffffffffffffffffffffffffffffffff"
+
+	res1, _ := mgr.Join(roomID, "10.0.0.1", &mockConn{})
+	res2, _ := mgr.Join(roomID, "10.0.0.2", &mockConn{})
+
+	leaveRes := mgr.Leave(roomID, res2.Peer.Slot, res2.Peer.ID, true)
+	if !leaveRes.Dissolved || leaveRes.Reconnecting || leaveRes.Remaining == nil || leaveRes.Remaining.ID != res1.Peer.ID {
+		t.Fatalf("expected intentional leave to dissolve immediately even when reconnect enabled, got %+v", leaveRes)
+	}
+	if mgr.ActiveRoomCount() != 0 {
+		t.Fatalf("expected room destroyed on intentional leave, got %d", mgr.ActiveRoomCount())
 	}
 }

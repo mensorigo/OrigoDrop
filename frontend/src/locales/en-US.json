@@ -171,7 +171,8 @@
     "compactP2p": "P2P",
     "compactRelay": "Relay",
     "compactProbing": "Probing",
-    "compactOffline": "Offline"
+    "compactOffline": "Offline",
+    "reconnectingBanner": "Network fluctuation detected, reconnecting…"
   },
   "about": {
     "badge": "About · Architecture & Flow",
