@@ -11,10 +11,6 @@ export class WSSRelayChannel implements TransportChannel {
     return appConfig.relayChunkBytes;
   }
 
-  maxFrameBytes(): number {
-    return 1_400_000;
-  }
-
   isOpen(): boolean {
     return this.ws.readyState === WebSocket.OPEN;
   }

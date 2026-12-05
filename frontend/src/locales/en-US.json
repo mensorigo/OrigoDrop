@@ -135,7 +135,6 @@
     "read": "Read",
     "unread": "Unread",
     "peerJoined": "Peer joined",
-    "peerReconnecting": "Peer reconnecting...",
     "peerLeft": "Peer left the room",
     "downloadImage": "Save Original",
     "queueCount": "Queue ({{count}})",

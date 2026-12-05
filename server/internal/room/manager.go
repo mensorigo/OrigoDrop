@@ -49,7 +49,7 @@ func IsValidRoomID(id string) bool {
 	return true
 }
 
-func (m *Manager) Join(roomID, ipPrefix, reconnectSlot string, conn PeerConn) (*JoinResult, *errs.AppError) {
+func (m *Manager) Join(roomID, ipPrefix string, conn PeerConn) (*JoinResult, *errs.AppError) {
 	if !IsValidRoomID(roomID) {
 		e := errs.InvalidRoomID
 		return nil, &e
@@ -86,7 +86,6 @@ func (m *Manager) Join(roomID, ipPrefix, reconnectSlot string, conn PeerConn) (*
 			CreatedAt:     now,
 			CreatorPrefix: ipPrefix,
 			Peers:         make(map[string]*Peer, 2),
-			GraceSlots:    make(map[string]time.Time, 2),
 			VerifyReady:   make(map[string]bool, 2),
 			RelayRate:     byteLimiter,
 		}
@@ -97,39 +96,14 @@ func (m *Manager) Join(roomID, ipPrefix, reconnectSlot string, conn PeerConn) (*
 	r.Mu.Lock()
 	defer r.Mu.Unlock()
 
-	for slot, exp := range r.GraceSlots {
-		if !now.Before(exp) {
-			delete(r.GraceSlots, slot)
-		}
+	if len(r.Peers) >= 2 {
+		e := errs.RoomFull
+		return nil, &e
 	}
 
-	restored := false
 	slot := "host"
-	if reconnectSlot != "" {
-		if exp, ok := r.GraceSlots[reconnectSlot]; ok && now.Before(exp) {
-			delete(r.GraceSlots, reconnectSlot)
-			slot = reconnectSlot
-			restored = true
-		}
-	}
-
-	if !restored {
-		activeAndReserved := len(r.Peers) + len(r.GraceSlots)
-		if activeAndReserved >= 2 {
-			e := errs.RoomFull
-			return nil, &e
-		}
-		if len(r.Peers) == 0 && len(r.GraceSlots) == 0 {
-			slot = "host"
-		} else {
-			if _, hasHost := r.Peers["host"]; hasHost {
-				slot = "guest"
-			} else if _, hasGraceHost := r.GraceSlots["host"]; hasGraceHost {
-				slot = "guest"
-			} else {
-				slot = "host"
-			}
-		}
+	if _, hasHost := r.Peers["host"]; hasHost {
+		slot = "guest"
 	}
 
 	peer := &Peer{
@@ -142,11 +116,7 @@ func (m *Manager) Join(roomID, ipPrefix, reconnectSlot string, conn PeerConn) (*
 		MsgRate:  rate.NewLimiter(rate.Limit(m.relayCfg.RoomMaxFramesSec), m.relayCfg.RoomMaxFramesSec*2),
 	}
 	r.Peers[slot] = peer
-	if !restored || r.VerifyReady == nil {
-		r.VerifyReady = make(map[string]bool, 2)
-	} else {
-		delete(r.VerifyReady, slot)
-	}
+	r.VerifyReady = make(map[string]bool, 2)
 	if len(r.Peers) == 2 {
 		r.WasReady = true
 	}
@@ -157,7 +127,6 @@ func (m *Manager) Join(roomID, ipPrefix, reconnectSlot string, conn PeerConn) (*
 		Room:      r,
 		Peer:      peer,
 		PeerCount: len(r.Peers),
-		Restored:  restored,
 	}, nil
 }
 
@@ -194,7 +163,6 @@ func hasMatchingPeer(r *Room, slot, peerID string) bool {
 }
 
 func clearPeersAndDissolve(r *Room) {
-	r.GraceSlots = make(map[string]time.Time)
 	r.VerifyReady = make(map[string]bool, 2)
 	for k := range r.Peers {
 		delete(r.Peers, k)
@@ -223,7 +191,7 @@ func (m *Manager) Leave(roomID, slot, peerID string) (remaining *Peer, dissolved
 			return
 		}
 
-		if len(r.Peers) == 0 && len(r.GraceSlots) == 0 {
+		if len(r.Peers) == 0 {
 			m.destroyLocked(r, now)
 		}
 	})
@@ -275,7 +243,6 @@ func (m *Manager) KickAndReset(roomID, actorSlot string) (other *Peer) {
 				delete(r.Peers, slot)
 			}
 		}
-		r.GraceSlots = make(map[string]time.Time)
 		r.VerifyReady = make(map[string]bool, 2)
 		r.WasReady = false
 		m.log.Info("room reset by peer", "room", logger.MaskRoomID(roomID), "at", now.Unix())

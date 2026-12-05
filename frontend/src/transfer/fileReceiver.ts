@@ -42,6 +42,7 @@ interface ActiveRecvFile {
   meta: FileMetaPayload;
   sink: FileSink;
   lastAckedBytes: number;
+  lastProgress: number;
   addedMemoryBytes: number;
   batch: SaveBatchTracker;
 }
@@ -75,6 +76,15 @@ export class FileReceiver {
     this.offeredFiles.clear();
     for (const recv of this.activeRecvFiles.values()) {
       void recv.sink.abort();
+    }
+    this.activeRecvFiles.clear();
+    this.sessionMemUsed = 0;
+  }
+
+  failAllActive(): void {
+    for (const [fileId, recv] of this.activeRecvFiles.entries()) {
+      void recv.sink.abort();
+      this.deps.onFileItemUpdate(fileId, { status: "failed" });
     }
     this.activeRecvFiles.clear();
     this.sessionMemUsed = 0;
@@ -205,7 +215,10 @@ export class FileReceiver {
 
     const written = recv.sink.bytesWritten();
     const progress = recv.meta.size > 0 ? Math.round((written / recv.meta.size) * 100) : 100;
-    this.deps.onFileItemUpdate(fileIdHex, { progress });
+    if (progress !== recv.lastProgress) {
+      recv.lastProgress = progress;
+      this.deps.onFileItemUpdate(fileIdHex, { progress });
+    }
 
     if (written - recv.lastAckedBytes >= appConfig.creditStepBytes) {
       const delta = written - recv.lastAckedBytes;
@@ -274,6 +287,7 @@ export class FileReceiver {
       meta,
       sink,
       lastAckedBytes: 0,
+      lastProgress: 0,
       addedMemoryBytes,
       batch,
     });

@@ -89,7 +89,7 @@ docker compose up -d --build
 | `TRUSTED_PROXIES` | Trusted reverse-proxy CIDRs (comma-separated) | `127.0.0.1/32,::1/128` |
 | `ENABLE_RELAY` | Enable encrypted WSS relay fallback when P2P is blocked | `true` |
 | `ADMIN_TOKEN` | Bearer token enabling `POST/DELETE /api/admin/notices` (disabled if empty or `< 16` chars) | empty |
-| `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.1` |
+| `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.2.1` |
 
 > Enable HTTPS / WSS in production (required by WebCrypto and WebRTC) and allow WebSocket upgrades on your reverse proxy. For zero-disconnect backend upgrades, pair `GET /healthz` (`503` while draining) with blue-green upstreams in Caddy/Nginx. See [`.env.example`](.env.example) for a ready-to-use template, [`docs/DEPLOY.md`](docs/DEPLOY.md) for automated single-binary deployment via GitHub Actions, and [`server/internal/config/config.go`](server/internal/config/config.go) for additional options.
 

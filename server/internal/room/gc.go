@@ -19,31 +19,35 @@ func (m *Manager) GC(now time.Time) {
 
 	for _, r := range m.rooms {
 		r.Mu.Lock()
-		for slot, exp := range r.GraceSlots {
-			if !now.Before(exp) {
-				delete(r.GraceSlots, slot)
-			}
-		}
-
+		timedOut := false
 		for slot, p := range r.Peers {
 			if now.Sub(p.LastPong) > m.cfg.HeartbeatTimeout {
 				_ = p.Conn.Close(4008, "heartbeat_timeout")
 				delete(r.Peers, slot)
+				timedOut = true
 			}
 		}
 
 		shouldDestroy := false
-		if now.Sub(r.CreatedAt) > m.cfg.MaxTTL {
+		if timedOut && r.WasReady {
+			shouldDestroy = true
+		} else if now.Sub(r.CreatedAt) > m.cfg.MaxTTL {
 			shouldDestroy = true
 		} else if !r.WasReady && len(r.Peers) < 2 && now.Sub(r.CreatedAt) > m.cfg.WaitPeerTimeout {
 			shouldDestroy = true
-		} else if len(r.Peers) == 0 && len(r.GraceSlots) == 0 {
+		} else if len(r.Peers) == 0 {
 			shouldDestroy = true
 		}
 
 		if shouldDestroy {
+			closeCode := 4008
+			closeReason := "room_expired"
+			if timedOut && r.WasReady {
+				closeCode = 4025
+				closeReason = "ERR_CONN_INTERRUPTED"
+			}
 			for _, p := range r.Peers {
-				_ = p.Conn.Close(4008, "room_expired")
+				_ = p.Conn.Close(closeCode, closeReason)
 			}
 			m.destroyLocked(r, now)
 		}

@@ -23,7 +23,6 @@ export type SignalEnvelope =
   | { v: 1; type: "joined"; role: "host" | "guest"; peerCount: number }
   | { v: 1; type: "peer_joined"; peerCount: number }
   | { v: 1; type: "peer_left" }
-  | { v: 1; type: "peer_reconnecting" }
   | { v: 1; type: "room_reset" }
   | { v: 1; type: "ecdh_pub"; pub: string }
   | { v: 1; type: "key_confirm"; mac: string }

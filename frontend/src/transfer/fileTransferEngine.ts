@@ -23,6 +23,7 @@ export type { SaveResultNotice } from "@/transfer/fileReceiver";
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
+const CREDIT_WAIT_TIMEOUT_MS = 15_000;
 
 interface ActiveSendFile {
   file: File;
@@ -36,7 +37,6 @@ interface ActiveSendFile {
 export interface FileTransferEngineDeps {
   getChannel: () => TransportChannel | null;
   getCipher: () => SessionCipher | null;
-  isP2PActive: () => boolean;
   acquireWakeLock: () => Promise<void>;
   releaseWakeLock: () => Promise<void>;
   onChatItemAdd: (item: ChatItem) => void;
@@ -52,6 +52,7 @@ export interface FileTransferEngineDeps {
 
 export class FileTransferEngine {
   private activeSendFiles = new Map<string, ActiveSendFile>();
+  private activeSendCount = 0;
   private objectUrls: string[] = [];
   private readonly receiver: FileReceiver;
 
@@ -71,7 +72,20 @@ export class FileTransferEngine {
       for (const wake of entry.creditWaiters.splice(0)) wake();
     }
     this.activeSendFiles.clear();
+    this.activeSendCount = 0;
     this.receiver.reset();
+    void this.deps.releaseWakeLock();
+  }
+
+  failActiveTransfers(): void {
+    for (const [fileId, entry] of this.activeSendFiles.entries()) {
+      entry.aborted = true;
+      for (const wake of entry.creditWaiters.splice(0)) wake();
+      this.deps.onFileItemUpdate(fileId, { status: "failed" });
+    }
+    this.activeSendFiles.clear();
+    this.activeSendCount = 0;
+    this.receiver.failAllActive();
     void this.deps.releaseWakeLock();
   }
 
@@ -263,9 +277,10 @@ export class FileTransferEngine {
     type: FrameType,
     fileIdBytes: Uint8Array,
     payloadObj: unknown,
+    channel?: TransportChannel | null,
   ): Promise<void> {
     const cipher = this.deps.getCipher();
-    const ch = this.deps.getChannel();
+    const ch = channel ?? this.deps.getChannel();
     if (!cipher || !ch || !ch.isOpen()) {
       throw new AppError("ERR_CHANNEL_NOT_READY", true);
     }
@@ -274,28 +289,53 @@ export class FileTransferEngine {
     await ch.sendFrame(frame);
   }
 
+  private waitForCredit(entry: ActiveSendFile): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const onWake = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const idx = entry.creditWaiters.indexOf(onWake);
+        if (idx >= 0) entry.creditWaiters.splice(idx, 1);
+        reject(new AppError("ERR_CONN_INTERRUPTED", true, "CreditAck timeout"));
+      }, CREDIT_WAIT_TIMEOUT_MS);
+      entry.creditWaiters.push(onWake);
+    });
+  }
+
   private async pumpFileChunks(fileIdHex: string, resumeOffset: number): Promise<void> {
     const entry = this.activeSendFiles.get(fileIdHex);
     const cipher = this.deps.getCipher();
-    const initialCh = this.deps.getChannel();
-    if (!entry || !cipher || !initialCh) return;
+    const pinnedCh = this.deps.getChannel();
+    if (!entry || !cipher || !pinnedCh || !pinnedCh.isOpen()) return;
 
-    await this.deps.acquireWakeLock();
-    const chunkSize = initialCh.maxChunkBytes();
+    this.activeSendCount += 1;
+    if (this.activeSendCount === 1) {
+      await this.deps.acquireWakeLock();
+    }
+    const chunkSize = pinnedCh.maxChunkBytes();
     let offset = resumeOffset;
     let seq = Math.floor(resumeOffset / chunkSize);
+    let lastProgress = 0;
 
     this.deps.onFileItemUpdate(fileIdHex, { progress: 0, status: "transferring" });
 
     try {
       while (offset < entry.file.size) {
         if (entry.aborted) return;
-        const active = this.deps.getChannel();
-        if (!active || !active.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
+        if (!pinnedCh.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
 
-        while (entry.creditBytes < chunkSize) {
-          await new Promise<void>((resolve) => entry.creditWaiters.push(resolve));
+        const needed = Math.min(chunkSize, entry.file.size - offset);
+        while (entry.creditBytes < needed) {
+          await this.waitForCredit(entry);
           if (entry.aborted) return;
+          if (!pinnedCh.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
         }
 
         const end = Math.min(offset + chunkSize, entry.file.size);
@@ -313,22 +353,30 @@ export class FileTransferEngine {
           entry.fileIdBytes,
           sliceBuf,
         );
-        await active.sendFrame(encrypted);
+        await pinnedCh.sendFrame(encrypted);
 
         entry.creditBytes -= sliceBuf.byteLength;
         offset = end;
         seq += 1;
 
         const progress = Math.round((offset / entry.file.size) * 100);
-        this.deps.onFileItemUpdate(fileIdHex, { progress, status: "transferring" });
+        if (progress !== lastProgress) {
+          lastProgress = progress;
+          this.deps.onFileItemUpdate(fileIdHex, { progress, status: "transferring" });
+        }
       }
 
       if (entry.aborted) return;
-      await this.sendControlFrame(FrameType.FileComplete, entry.fileIdBytes, {
-        fileId: fileIdHex,
-        totalBytes: entry.file.size,
-        sha256: "",
-      } satisfies FileCompletePayload);
+      await this.sendControlFrame(
+        FrameType.FileComplete,
+        entry.fileIdBytes,
+        {
+          fileId: fileIdHex,
+          totalBytes: entry.file.size,
+          sha256: "",
+        } satisfies FileCompletePayload,
+        pinnedCh,
+      );
       this.deps.onTransferBytes(entry.file.size);
       this.deps.onFileItemUpdate(fileIdHex, { progress: 100, status: "completed" });
     } catch (err) {
@@ -338,7 +386,10 @@ export class FileTransferEngine {
       }
     } finally {
       this.activeSendFiles.delete(fileIdHex);
-      void this.deps.releaseWakeLock();
+      this.activeSendCount = Math.max(0, this.activeSendCount - 1);
+      if (this.activeSendCount === 0) {
+        void this.deps.releaseWakeLock();
+      }
     }
   }
 }

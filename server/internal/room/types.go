@@ -31,7 +31,6 @@ type Room struct {
 	CreatedAt     time.Time
 	CreatorPrefix string
 	Peers         map[string]*Peer
-	GraceSlots    map[string]time.Time
 	VerifyReady   map[string]bool
 	WasReady      bool
 	MACFailures   int
@@ -44,7 +43,6 @@ type JoinResult struct {
 	Room      *Room
 	Peer      *Peer
 	PeerCount int
-	Restored  bool
 }
 
 type Envelope struct {

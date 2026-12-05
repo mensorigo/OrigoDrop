@@ -56,6 +56,8 @@ export function useLiveDrop(): UseLiveDropResult {
   const transferRef = useRef<FileTransferEngine | null>(null);
   const identityRef = useRef<DerivedIdentity | null>(null);
   const leftViaPageHideRef = useRef(false);
+  const initialSecretRef = useRef<Uint8Array | null>(null);
+  const initialSecretReadRef = useRef(false);
 
   const resetSessionToEntry = useCallback((errorCode?: ErrorCode) => {
     if (errorCode) {
@@ -82,6 +84,7 @@ export function useLiveDrop(): UseLiveDropResult {
       onSasCodeChange: setSasCode,
       onVerifySyncedChange: setVerifySynced,
       onError: setLastError,
+      onTransferAbort: () => transferRef.current?.failActiveTransfers(),
       onDissolved: (code) => resetSessionToEntry(code),
       onAppFrame: async (type, seq, fileIdBytes, plaintext) => {
         await transferRef.current?.handlePayloadFrame(type, seq, fileIdBytes, plaintext);
@@ -93,7 +96,6 @@ export function useLiveDrop(): UseLiveDropResult {
     transferRef.current = new FileTransferEngine({
       getChannel: () => sessionRef.current?.activeChannel() ?? null,
       getCipher: () => sessionRef.current?.getCipher() ?? null,
-      isP2PActive: () => sessionRef.current?.isP2PActive() ?? false,
       acquireWakeLock,
       releaseWakeLock,
       onChatItemAdd: (item) => setMessages((prev) => [...prev, item]),
@@ -209,12 +211,23 @@ export function useLiveDrop(): UseLiveDropResult {
   }, []);
 
   useEffect(() => {
-    const existingSecret = extractAndScrubFragmentSecret();
+    let active = true;
+    if (!initialSecretReadRef.current) {
+      initialSecretReadRef.current = true;
+      initialSecretRef.current = extractAndScrubFragmentSecret();
+    }
+    const existingSecret = initialSecretRef.current;
     if (existingSecret) {
       setEntryMode("joiner");
       void deriveIdentity(existingSecret)
-        .then((derived) => connectWithIdentity(derived))
-        .catch((err) => setLastError(normalizeError(err)));
+        .then((derived) => {
+          if (!active) return;
+          initialSecretRef.current = null;
+          return connectWithIdentity(derived);
+        })
+        .catch((err) => {
+          if (active) setLastError(normalizeError(err));
+        });
     }
     const onPageHide = () => {
       if (identityRef.current) {
@@ -235,6 +248,7 @@ export function useLiveDrop(): UseLiveDropResult {
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
     return () => {
+      active = false;
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
       sessionRef.current?.destroy();

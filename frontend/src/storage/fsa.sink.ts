@@ -1,16 +1,19 @@
 import { AppError } from "@/errors/appError";
+import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { sanitizeFilename } from "@/storage/sanitize";
 import type { FileSink, SavePickerWindow } from "@/storage/sink.interface";
 
 export class FileSystemAccessSink implements FileSink {
-  private nextSeq = 0;
-  private written = 0;
-  private readonly pending = new Map<number, Uint8Array>();
+  private readonly writer: OrderedChunkWriter;
 
   private constructor(
     private readonly writable: FileSystemWritableFileStream,
     readonly savedName: string,
-  ) {}
+  ) {
+    this.writer = new OrderedChunkWriter(async (chunk) => {
+      await this.writable.write(chunk as Uint8Array<ArrayBuffer>);
+    });
+  }
 
   static async create(suggestedName: string): Promise<FileSystemAccessSink> {
     const picker = (window as SavePickerWindow).showSaveFilePicker;
@@ -46,29 +49,20 @@ export class FileSystemAccessSink implements FileSink {
   }
 
   async writeChunk(seq: number, data: Uint8Array): Promise<void> {
-    if (seq < this.nextSeq) {
-      return;
-    }
-    this.pending.set(seq, data);
-    while (this.pending.has(this.nextSeq)) {
-      const chunk = this.pending.get(this.nextSeq)!;
-      this.pending.delete(this.nextSeq);
-      await this.writable.write(chunk as Uint8Array<ArrayBuffer>);
-      this.written += chunk.byteLength;
-      this.nextSeq += 1;
-    }
+    await this.writer.push(seq, data);
   }
 
   bytesWritten(): number {
-    return this.written;
+    return this.writer.bytesWritten();
   }
 
   async close(): Promise<void> {
+    this.writer.clear();
     await this.writable.close();
   }
 
   async abort(): Promise<void> {
-    this.pending.clear();
+    this.writer.clear();
     await this.writable.abort();
   }
 }

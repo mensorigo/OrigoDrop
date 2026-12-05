@@ -1,47 +1,40 @@
 import { AppError } from "@/errors/appError";
+import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { triggerOctetStreamDownload } from "@/storage/sanitize";
 import type { FileSink } from "@/storage/sink.interface";
 
 export class MemoryBlobSink implements FileSink {
-  private nextSeq = 0;
-  private written = 0;
-  private readonly pending = new Map<number, Uint8Array>();
   private readonly orderedChunks: Uint8Array[] = [];
+  private readonly writer: OrderedChunkWriter;
 
   constructor(
     private readonly filename: string,
     private readonly maxBytes: number,
-  ) {}
-
-  async writeChunk(seq: number, data: Uint8Array): Promise<void> {
-    if (seq < this.nextSeq) {
-      return;
-    }
-    this.pending.set(seq, data);
-    while (this.pending.has(this.nextSeq)) {
-      const chunk = this.pending.get(this.nextSeq)!;
-      this.pending.delete(this.nextSeq);
-      if (this.written + chunk.byteLength > this.maxBytes) {
+  ) {
+    this.writer = new OrderedChunkWriter((chunk) => {
+      if (this.writer.bytesWritten() + chunk.byteLength > this.maxBytes) {
         throw new AppError("ERR_STORAGE_FAILED", true, "Memory sink limit exceeded");
       }
       this.orderedChunks.push(chunk);
-      this.written += chunk.byteLength;
-      this.nextSeq += 1;
-    }
+    });
+  }
+
+  async writeChunk(seq: number, data: Uint8Array): Promise<void> {
+    await this.writer.push(seq, data);
   }
 
   bytesWritten(): number {
-    return this.written;
+    return this.writer.bytesWritten();
   }
 
   async close(): Promise<void> {
-    this.pending.clear();
+    this.writer.clear();
     triggerOctetStreamDownload(this.orderedChunks, this.filename);
     this.orderedChunks.length = 0;
   }
 
   async abort(): Promise<void> {
-    this.pending.clear();
+    this.writer.clear();
     this.orderedChunks.length = 0;
   }
 }

@@ -98,10 +98,6 @@ export class WebRTCChannel implements TransportChannel {
     return this.effectiveChunkBytes;
   }
 
-  maxFrameBytes(): number {
-    return this.effectiveMaxFrameBytes;
-  }
-
   isOpen(): boolean {
     return !this.closed && this.dc !== null && this.dc.readyState === "open";
   }

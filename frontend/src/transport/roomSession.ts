@@ -3,7 +3,6 @@ import { decodeBase64, encodeBase64 } from "@/crypto/crockford";
 import type { DerivedIdentity } from "@/crypto/derive";
 import { EcdhHandshake } from "@/crypto/ecdhHandshake";
 import { AppError, normalizeError, toErrorCode, type ErrorCode } from "@/errors/appError";
-import { logger } from "@/logger/logger";
 import type { TransportChannel } from "@/transport/channel.interface";
 import { TransportCoordinator } from "@/transport/coordinator";
 import {
@@ -23,6 +22,7 @@ export interface RoomSessionCallbacks {
   onSasCodeChange: (sas: string | null) => void;
   onVerifySyncedChange: (synced: boolean) => void;
   onError: (err: AppError) => void;
+  onTransferAbort?: () => void;
   onDissolved: (code: ErrorCode) => void;
   onAppFrame: (
     type: FrameType,
@@ -158,10 +158,16 @@ export class RoomSession {
       case "ping":
         this.sendEnvelope({ v: 1, type: "pong" });
         break;
-      case "error":
-        this.callbacks.onError(new AppError(toErrorCode(msg.code), false));
-        this.setRoomState("error");
+      case "error": {
+        const code = toErrorCode(msg.code);
+        this.callbacks.onError(new AppError(code, false));
+        if (code === "ERR_QUOTA_EXCEEDED" || code === "ERR_RELAY_DISABLED") {
+          this.callbacks.onTransferAbort?.();
+        } else {
+          this.setRoomState("error");
+        }
         break;
+      }
       case "joined":
         this.joinedReceived = true;
         this.clearJoinTimer();
@@ -175,9 +181,6 @@ export class RoomSession {
       case "peer_joined":
         this.wasPairedSession = true;
         await this.beginHandshake();
-        break;
-      case "peer_reconnecting":
-        logger.info("peer reconnecting");
         break;
       case "peer_left":
       case "room_reset":

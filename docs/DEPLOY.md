@@ -51,7 +51,7 @@ Store custom local ports or public URLs as **Secrets** (not Variables) so they a
 | `SERVICE_NAME` | `origodrop` | `systemd` service name to restart |
 | `SERVER_ARCH` | `amd64` | Target Go architecture (`amd64` or `arm64`) |
 | `SERVER_PORT` | `22` | SSH port (`1–65535`) |
-| `VITE_APP_VERSION` | *(tag name or `v1.1`)* | Optional override for the frontend footer version |
+| `VITE_APP_VERSION` | *(tag name or `v1.2.1`)* | Optional override for the frontend footer version |
 
 ### Production Approval Gate (Strongly Recommended)
 

@@ -1,13 +1,17 @@
 import { AppError } from "@/errors/appError";
+import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { sanitizeFilename } from "@/storage/sanitize";
 import type { FileSink } from "@/storage/sink.interface";
 
 export class ServiceWorkerSink implements FileSink {
-  private nextSeq = 0;
-  private written = 0;
-  private readonly pending = new Map<number, Uint8Array>();
+  private readonly writer: OrderedChunkWriter;
 
-  private constructor(private readonly port: MessagePort) {}
+  private constructor(private readonly port: MessagePort) {
+    this.writer = new OrderedChunkWriter((chunk) => {
+      const copy = chunk.slice();
+      this.port.postMessage({ type: "CHUNK", chunk: copy.buffer }, [copy.buffer]);
+    });
+  }
 
   static async create(filename: string, size: number): Promise<ServiceWorkerSink> {
     if (!("serviceWorker" in navigator)) {
@@ -50,31 +54,21 @@ export class ServiceWorkerSink implements FileSink {
   }
 
   async writeChunk(seq: number, data: Uint8Array): Promise<void> {
-    if (seq < this.nextSeq) {
-      return;
-    }
-    this.pending.set(seq, data);
-    while (this.pending.has(this.nextSeq)) {
-      const chunk = this.pending.get(this.nextSeq)!;
-      this.pending.delete(this.nextSeq);
-      const copy = chunk.slice();
-      this.port.postMessage({ type: "CHUNK", chunk: copy.buffer }, [copy.buffer]);
-      this.written += chunk.byteLength;
-      this.nextSeq += 1;
-    }
+    await this.writer.push(seq, data);
   }
 
   bytesWritten(): number {
-    return this.written;
+    return this.writer.bytesWritten();
   }
 
   async close(): Promise<void> {
+    this.writer.clear();
     this.port.postMessage({ type: "END" });
     this.port.close();
   }
 
   async abort(): Promise<void> {
-    this.pending.clear();
+    this.writer.clear();
     this.port.postMessage({ type: "ABORT" });
     this.port.close();
   }

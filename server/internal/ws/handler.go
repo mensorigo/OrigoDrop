@@ -82,7 +82,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server draining", http.StatusServiceUnavailable)
 		return
 	}
-	reconnectSlot := r.URL.Query().Get("slot")
 	ipPrefix := h.extractor.ExtractPrefix(r)
 
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
@@ -98,7 +97,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(h.cfg.Relay.MaxFrameBytes)
 	wrapper := &wsConnWrapper{conn: conn}
 
-	joined, appErr := h.rooms.Join(roomID, ipPrefix, reconnectSlot, wrapper)
+	joined, appErr := h.rooms.Join(roomID, ipPrefix, wrapper)
 	if appErr != nil {
 		h.sendErrorAndClose(wrapper, *appErr)
 		return
@@ -141,11 +140,6 @@ func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer) 
 			return
 		}
 
-		if !peer.MsgRate.Allow() {
-			h.sendErrorAndClose(peer.Conn, errs.RateLimited)
-			return
-		}
-
 		h.rooms.TouchPong(rm.ID, peer.Slot, peer.ID)
 
 		if msgType == websocket.MessageBinary {
@@ -157,6 +151,11 @@ func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer) 
 				return
 			}
 			continue
+		}
+
+		if !peer.MsgRate.Allow() {
+			h.sendErrorAndClose(peer.Conn, errs.RateLimited)
+			return
 		}
 
 		var env room.Envelope
@@ -213,6 +212,11 @@ func (h *Handler) forwardBinary(ctx context.Context, rm *room.Room, sender *room
 		return false
 	}
 
+	other := h.findOtherPeer(rm, sender.Slot)
+	if other == nil {
+		return true
+	}
+
 	if !h.budget.AllowAndAdd(sender.IPPrefix, size) {
 		h.sendEnvelope(sender.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrQuotaExceeded})
 		return true
@@ -232,11 +236,6 @@ func (h *Handler) forwardBinary(ctx context.Context, rm *room.Room, sender *room
 		if err := rateLimiter.WaitN(ctx, len(data)); err != nil {
 			return false
 		}
-	}
-
-	other := h.findOtherPeer(rm, sender.Slot)
-	if other == nil {
-		return true
 	}
 
 	writeCtx, cancel := context.WithTimeout(ctx, h.cfg.Relay.WriteTimeout)

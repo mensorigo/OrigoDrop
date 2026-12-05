@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { ChatItem } from "@/types/protocol";
 
 export function useReadReceipts(
@@ -11,6 +11,15 @@ export function useReadReceipts(
   const onMarkReadRef = useRef(onMarkRead);
   onMarkReadRef.current = onMarkRead;
 
+  const unreadPeerKey = useMemo(
+    () =>
+      messages
+        .filter((m) => m.sender === "peer" && !m.read)
+        .map((m) => m.id)
+        .join(","),
+    [messages],
+  );
+
   useEffect(() => {
     if (messages.length === 0) {
       sentIdsRef.current.clear();
@@ -20,7 +29,7 @@ export function useReadReceipts(
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !unreadPeerKey) return;
 
     const flushVisible = () => {
       if (document.visibilityState !== "visible") return;
@@ -61,5 +70,5 @@ export function useReadReceipts(
       observer.disconnect();
       document.removeEventListener("visibilitychange", flushVisible);
     };
-  }, [containerRef, messages]);
+  }, [containerRef, unreadPeerKey]);
 }

@@ -1,7 +1,6 @@
 import { AppError } from "@/errors/appError";
 import { encodeCrockford88, parseSecretString } from "@/crypto/crockford";
 
-const SESSION_SECRET_KEY = "livedrop_active_secret";
 const TEXT_ENCODER = new TextEncoder();
 
 export interface DerivedIdentity {
@@ -68,7 +67,6 @@ export async function deriveIdentity(secretBytes: Uint8Array): Promise<DerivedId
 }
 
 export function extractAndScrubFragmentSecret(): Uint8Array | null {
-  sessionStorage.removeItem(SESSION_SECRET_KEY);
   const hash = window.location.hash;
   if (hash && hash.length > 1) {
     const raw = hash.slice(1);
@@ -79,12 +77,4 @@ export function extractAndScrubFragmentSecret(): Uint8Array | null {
     }
   }
   return null;
-}
-
-export function persistSessionSecret(secretCode: string): void {
-  sessionStorage.setItem(SESSION_SECRET_KEY, secretCode);
-}
-
-export function clearSessionSecret(): void {
-  sessionStorage.removeItem(SESSION_SECRET_KEY);
 }

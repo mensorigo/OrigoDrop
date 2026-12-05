@@ -23,6 +23,9 @@ import (
 func main() {
 	cfg := config.Load()
 	log := logger.New(cfg.Log)
+	if cfg.Relay.Enabled && cfg.Relay.MaxFrameBytes < 300*1024 {
+		log.Warn("RELAY_MAX_FRAME_BYTES is below default client relay chunk + overhead", "maxFrameBytes", cfg.Relay.MaxFrameBytes)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

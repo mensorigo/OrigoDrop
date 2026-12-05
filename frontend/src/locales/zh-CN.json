@@ -135,7 +135,6 @@
     "read": "已读",
     "unread": "未读",
     "peerJoined": "对方已加入",
-    "peerReconnecting": "对方网络闪断，正在等待重连...",
     "peerLeft": "对方已离开房间",
     "downloadImage": "保存原图",
     "queueCount": "待发队列（{{count}}）",
