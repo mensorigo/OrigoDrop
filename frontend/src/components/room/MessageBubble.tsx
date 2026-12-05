@@ -98,12 +98,12 @@ export const MessageBubble = memo(function MessageBubble({
   const isSelf = item.sender === "self";
   const unreadPeerId = !isSelf && !item.read ? item.id : undefined;
 
-  const pressTimerRef = useRef<number | null>(null);
+  const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
 
   const clearLongPress = () => {
     if (pressTimerRef.current !== null) {
-      window.clearTimeout(pressTimerRef.current);
+      clearTimeout(pressTimerRef.current);
       pressTimerRef.current = null;
     }
     touchOriginRef.current = null;
@@ -121,7 +121,7 @@ export const MessageBubble = memo(function MessageBubble({
     const x = touch.clientX;
     const y = touch.clientY;
     touchOriginRef.current = { x, y };
-    pressTimerRef.current = window.setTimeout(() => {
+    pressTimerRef.current = setTimeout(() => {
       pressTimerRef.current = null;
       onOpenContextMenu(item, x, y);
     }, LONG_PRESS_MS);

@@ -8,6 +8,7 @@ export interface SiteStats {
 }
 
 const STATS_UPDATED_EVENT = "origodrop:stats-updated";
+const STATS_POLL_INTERVAL_MS = 15_000;
 let visitReported = false;
 
 function parseStatsPayload(raw: unknown): SiteStats | null {
@@ -96,7 +97,7 @@ export function useSiteStats(activeOnHome: boolean): SiteStats | null {
       };
     }
 
-    const timer = window.setInterval(() => {
+    const timer = setInterval(() => {
       void fetch("/api/stats", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .then((json) => {
@@ -106,11 +107,11 @@ export function useSiteStats(activeOnHome: boolean): SiteStats | null {
           }
         })
         .catch(() => {});
-    }, 15000);
+    }, STATS_POLL_INTERVAL_MS);
 
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      clearInterval(timer);
     };
   }, [activeOnHome]);
 

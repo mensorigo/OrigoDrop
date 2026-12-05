@@ -38,15 +38,8 @@ func newTestManagerWithReconnect(reconnectEnabled bool) *Manager {
 		MaxMACFailures:   5,
 		BlacklistTTL:     6 * time.Hour,
 	}
-	relayCfg := config.RelayConfig{
-		Enabled:          true,
-		MaxFrameBytes:    2 * 1024 * 1024,
-		RoomRateBytesSec: 10 * 1024 * 1024,
-		RoomMaxFramesSec: 60,
-		RoomQuotaBytes:   500 * 1024 * 1024,
-	}
 	log := logger.NewWithWriter(config.LogConfig{Level: "error"}, io.Discard)
-	return NewManager(cfg, relayCfg, log)
+	return NewManager(cfg, 60, log)
 }
 
 func newTestManager() *Manager {
@@ -138,10 +131,11 @@ func TestGCHeartbeatTimeoutDestroysPairedRoom(t *testing.T) {
 	res1, _ := mgr.Join(roomID, "10.0.0.1", c1)
 	res2, _ := mgr.Join(roomID, "10.0.0.2", c2)
 
-	res1.Room.Mu.Lock()
+	rm := mgr.rooms[roomID]
+	rm.Mu.Lock()
 	res1.Peer.LastPong = time.Now().Add(-90 * time.Second)
 	res2.Peer.LastPong = time.Now()
-	res1.Room.Mu.Unlock()
+	rm.Mu.Unlock()
 
 	mgr.GC(time.Now())
 
@@ -284,9 +278,10 @@ func TestBlacklistTTLStartsFromDestroyTime(t *testing.T) {
 	res1, _ := mgr.Join(roomID, "10.0.0.1", &mockConn{})
 	_, _ = mgr.Join(roomID, "10.0.0.2", &mockConn{})
 
-	res1.Room.Mu.Lock()
-	res1.Room.CreatedAt = time.Now().Add(-5*time.Hour - 59*time.Minute)
-	res1.Room.Mu.Unlock()
+	rm := mgr.rooms[roomID]
+	rm.Mu.Lock()
+	rm.CreatedAt = time.Now().Add(-5*time.Hour - 59*time.Minute)
+	rm.Mu.Unlock()
 
 	mgr.Dissolve(roomID, res1.Peer.Slot, res1.Peer.ID)
 

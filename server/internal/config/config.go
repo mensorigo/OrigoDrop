@@ -49,14 +49,14 @@ type RoomConfig struct {
 }
 
 type RelayConfig struct {
-	Enabled           bool
-	MaxFrameBytes     int64
-	RoomRateBytesSec  int64
-	RoomMaxFramesSec  int
-	RoomQuotaBytes    int64
-	IPDailyBytes      int64
-	GlobalDailyBytes  int64
-	WriteTimeout      time.Duration
+	Enabled          bool
+	MaxFrameBytes    int64
+	RoomRateBytesSec int64
+	RoomMaxFramesSec int
+	RoomQuotaBytes   int64
+	IPDailyBytes     int64
+	GlobalDailyBytes int64
+	WriteTimeout     time.Duration
 }
 
 type RateLimitConfig struct {

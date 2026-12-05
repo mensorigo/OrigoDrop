@@ -8,7 +8,7 @@ import { resolveWaitingStatusLabel } from "@/components/room/waitingConfig";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NoticeBanner } from "@/components/ui/notice-banner";
-import type { DerivedIdentity } from "@/crypto/derive";
+import type { DerivedIdentity } from "@/types/identity";
 import type { VerificationPhase } from "@/hooks/useRoomFlow";
 import type { EntryMode, RoomState } from "@/types/protocol";
 

@@ -7,7 +7,6 @@ import { ErrorBoundary } from "@/components/layout/ErrorBoundary";
 import { ExternalLinkDialog } from "@/components/layout/ExternalLinkDialog";
 import { SpatialDotGrid } from "@/components/layout/SpatialDotGrid";
 import { ToastHost } from "@/components/layout/ToastHost";
-import { RoomStage } from "@/components/room/RoomStage";
 import { NoticeBanner } from "@/components/ui/notice-banner";
 import { appConfig } from "@/config/app.config";
 import { installGlobalErrorHandlers, normalizeError } from "@/errors/appError";
@@ -19,8 +18,18 @@ import { useSiteStats } from "@/hooks/useSiteStats";
 import { EntryView } from "@/views/EntryView";
 import { WaitingRoomView } from "@/views/WaitingRoomView";
 
+const loadRoomStage = () => import("@/components/room/RoomStage");
+const RoomStage = lazy(() => loadRoomStage().then((m) => ({ default: m.RoomStage })));
 const AboutView = lazy(() => import("@/views/AboutView").then((m) => ({ default: m.AboutView })));
 const TermsView = lazy(() => import("@/views/TermsView").then((m) => ({ default: m.TermsView })));
+
+function ViewSkeleton() {
+  return (
+    <div className="flex flex-1 items-center justify-center py-20">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-foreground/15 border-t-foreground/60" />
+    </div>
+  );
+}
 
 function isInAppBrowser(): boolean {
   return /MicroMessenger|QQ\/|DingTalk|WeCom|AlipayClient/i.test(navigator.userAgent);
@@ -74,6 +83,12 @@ export function App() {
     if (saved === "light") return false;
     return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   });
+
+  useEffect(() => {
+    if (flowView === "lobby") {
+      void loadRoomStage();
+    }
+  }, [flowView]);
 
   useEffect(() => {
     const onScroll = () => {
@@ -204,14 +219,14 @@ export function App() {
 
           <main className={isRoomStage ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"}>
             {subView === "about" ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<ViewSkeleton />}>
                 <AboutView
                   inActiveRoom={Boolean(identity)}
                   onBack={() => openSubView("none")}
                 />
               </Suspense>
             ) : subView === "terms" ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<ViewSkeleton />}>
                 <TermsView
                   inActiveRoom={Boolean(identity)}
                   onBack={() => openSubView("none")}
@@ -235,23 +250,25 @@ export function App() {
                 onExitComplete={notifyExitComplete}
               />
             ) : (
-              <RoomStage
-                roomState={roomState}
-                transportState={transportState}
-                sasCode={sasCode}
-                createdAt={roomCreatedAt}
-                onLeave={leaveRoom}
-                ready={roomState === "ready"}
-                messages={messages}
-                onSendText={(val) => wrapAction(() => sendText(val))}
-                onSendFile={(f) => wrapAction(() => sendFile(f))}
-                onAcceptFile={(id) => wrapAction(() => acceptOfferedFile(id))}
-                onAcceptFiles={(ids) => wrapAction(() => acceptOfferedFiles(ids))}
-                onDeleteMessage={deleteMessage}
-                onMarkRead={markMessagesRead}
-                getTransferMemoryBytes={getTransferMemoryBytes}
-                onOpenExternalUrl={(url) => setPendingExternalUrl(url)}
-              />
+              <Suspense fallback={<ViewSkeleton />}>
+                <RoomStage
+                  roomState={roomState}
+                  transportState={transportState}
+                  sasCode={sasCode}
+                  createdAt={roomCreatedAt}
+                  onLeave={leaveRoom}
+                  ready={roomState === "ready"}
+                  messages={messages}
+                  onSendText={(val) => wrapAction(() => sendText(val))}
+                  onSendFile={(f) => wrapAction(() => sendFile(f))}
+                  onAcceptFile={(id) => wrapAction(() => acceptOfferedFile(id))}
+                  onAcceptFiles={(ids) => wrapAction(() => acceptOfferedFiles(ids))}
+                  onDeleteMessage={deleteMessage}
+                  onMarkRead={markMessagesRead}
+                  getTransferMemoryBytes={getTransferMemoryBytes}
+                  onOpenExternalUrl={(url) => setPendingExternalUrl(url)}
+                />
+              </Suspense>
             )}
           </main>
 

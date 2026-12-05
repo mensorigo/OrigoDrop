@@ -1,34 +1,7 @@
 import { logger } from "@/logger/logger";
+import { ERROR_CODES, type ErrorCode } from "@/types/error";
 
-export type ErrorCode =
-  | "ERR_BAD_REQUEST"
-  | "ERR_METHOD_NOT_ALLOWED"
-  | "ERR_ORIGIN_FORBIDDEN"
-  | "ERR_RATE_LIMITED"
-  | "ERR_INVALID_ROOM_ID"
-  | "ERR_ROOM_FULL"
-  | "ERR_ROOM_BLACKLISTED"
-  | "ERR_MAX_ROOMS"
-  | "ERR_MAX_ROOMS_PER_IP"
-  | "ERR_RELAY_DISABLED"
-  | "ERR_QUOTA_EXCEEDED"
-  | "ERR_FRAME_TOO_LARGE"
-  | "ERR_KICKED"
-  | "ERR_ROOM_DISSOLVED"
-  | "ERR_CONN_INTERRUPTED"
-  | "ERR_SESSION_LEFT"
-  | "ERR_INTERNAL"
-  | "ERR_INVALID_SECRET"
-  | "ERR_CRYPTO_FAILED"
-  | "ERR_REPLAY_DETECTED"
-  | "ERR_PEER_MAC_FAILED"
-  | "ERR_STORAGE_FAILED"
-  | "ERR_FILE_READ_FAILED"
-  | "ERR_CHANNEL_NOT_READY"
-  | "ERR_USER_CANCELLED"
-  | "ERR_NETWORK_FAILED"
-  | "ERR_INSECURE_CONTEXT"
-  | "ERR_UNKNOWN";
+export type { ErrorCode };
 
 export class AppError extends Error {
   readonly code: ErrorCode;
@@ -44,36 +17,7 @@ export class AppError extends Error {
   }
 }
 
-const KNOWN_CODES: ReadonlySet<string> = new Set<ErrorCode>([
-  "ERR_BAD_REQUEST",
-  "ERR_METHOD_NOT_ALLOWED",
-  "ERR_ORIGIN_FORBIDDEN",
-  "ERR_RATE_LIMITED",
-  "ERR_INVALID_ROOM_ID",
-  "ERR_ROOM_FULL",
-  "ERR_ROOM_BLACKLISTED",
-  "ERR_MAX_ROOMS",
-  "ERR_MAX_ROOMS_PER_IP",
-  "ERR_RELAY_DISABLED",
-  "ERR_QUOTA_EXCEEDED",
-  "ERR_FRAME_TOO_LARGE",
-  "ERR_KICKED",
-  "ERR_ROOM_DISSOLVED",
-  "ERR_CONN_INTERRUPTED",
-  "ERR_SESSION_LEFT",
-  "ERR_INTERNAL",
-  "ERR_INVALID_SECRET",
-  "ERR_CRYPTO_FAILED",
-  "ERR_REPLAY_DETECTED",
-  "ERR_PEER_MAC_FAILED",
-  "ERR_STORAGE_FAILED",
-  "ERR_FILE_READ_FAILED",
-  "ERR_CHANNEL_NOT_READY",
-  "ERR_USER_CANCELLED",
-  "ERR_NETWORK_FAILED",
-  "ERR_INSECURE_CONTEXT",
-  "ERR_UNKNOWN",
-]);
+const KNOWN_CODES: ReadonlySet<string> = new Set<string>(ERROR_CODES);
 
 export function toErrorCode(raw: string): ErrorCode {
   return KNOWN_CODES.has(raw) ? (raw as ErrorCode) : "ERR_UNKNOWN";

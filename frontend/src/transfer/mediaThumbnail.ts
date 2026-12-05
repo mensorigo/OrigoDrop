@@ -1,7 +1,7 @@
-import { isAllowedRasterMime } from "@/storage/sanitize";
+import { isRasterImageFile, isVideoFile } from "@/lib/media";
 
-const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv|mkv)$/i;
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
+export { isRasterImageFile, isVideoFile };
+
 const MAX_THUMB_DIM = 360;
 const MAX_THUMB_DATA_URL_LEN = 48_000;
 const MAX_IMAGE_THUMB_SOURCE_BYTES = 50 * 1024 * 1024;
@@ -13,14 +13,6 @@ export interface MediaThumbnailResult {
   thumbnail: string;
   mediaKind: MediaPreviewKind;
   duration?: number;
-}
-
-export function isVideoFile(file: File): boolean {
-  return file.type.startsWith("video/") || VIDEO_EXT_RE.test(file.name.trim());
-}
-
-export function isRasterImageFile(file: File): boolean {
-  return isAllowedRasterMime(file.type) || IMAGE_EXT_RE.test(file.name.trim());
 }
 
 export function isSafeThumbnailDataUrl(value: unknown): value is string {
@@ -94,7 +86,7 @@ async function extractVideoThumbnail(file: File): Promise<MediaThumbnailResult |
       const finish = (result: MediaThumbnailResult | null) => {
         if (settled) return;
         settled = true;
-        window.clearTimeout(timer);
+        clearTimeout(timer);
         video.onseeked = null;
         video.onloadeddata = null;
         video.onerror = null;
@@ -118,7 +110,7 @@ async function extractVideoThumbnail(file: File): Promise<MediaThumbnailResult |
         window.requestAnimationFrame(() => captureFrame());
       };
 
-      const timer = window.setTimeout(() => finish(null), EXTRACT_TIMEOUT_MS);
+      const timer = setTimeout(() => finish(null), EXTRACT_TIMEOUT_MS);
 
       video.onerror = () => finish(null);
       video.onloadeddata = () => {

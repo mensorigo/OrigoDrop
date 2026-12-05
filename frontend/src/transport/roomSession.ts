@@ -14,6 +14,7 @@ import {
 } from "@/transport/roomSignalClient";
 import {
   FrameType,
+  PROTOCOL_VERSION,
   type EncSignalPayload,
   type RoomState,
   type SignalEnvelope,
@@ -211,7 +212,7 @@ export class RoomSession {
         this.resetCryptoState();
         break;
       case "ecdh_pub":
-        await this.handlePeerPub(msg.pub);
+        await this.handlePeerPub(msg.pub, msg.proto);
         break;
       case "key_confirm":
         await this.handleKeyConfirm(msg.mac);
@@ -235,17 +236,27 @@ export class RoomSession {
     if (!this.handshake) return;
     this.setRoomState("negotiating_key");
     await this.handshake.begin((pub) => {
-      this.signalClient.sendEnvelope({ v: 1, type: "ecdh_pub", pub });
+      this.signalClient.sendEnvelope({
+        v: 1,
+        type: "ecdh_pub",
+        pub,
+        proto: PROTOCOL_VERSION,
+      });
     });
   }
 
-  private async handlePeerPub(pubBase64: string): Promise<void> {
+  private async handlePeerPub(pubBase64: string, peerProto?: number): Promise<void> {
     if (!this.handshake) return;
     if (
       this.roomState !== "joining" &&
       this.roomState !== "waiting_peer" &&
       this.roomState !== "negotiating_key"
     ) {
+      return;
+    }
+    if (peerProto !== PROTOCOL_VERSION) {
+      this.reconnect.markIntentionalClose();
+      this.callbacks.onDissolved("ERR_PROTOCOL_MISMATCH");
       return;
     }
     this.wasPairedSession = true;

@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@/errors/appError";
+import type { ErrorCode } from "@/types/error";
 
 export type RoomState =
   | "idle"
@@ -20,7 +20,19 @@ export type TransportState =
 
 export type CryptoRole = "A" | "B";
 
-export type SignalEnvelope =
+export type OutgoingSignalEnvelope =
+  | { v: 1; type: "ecdh_pub"; pub: string; proto: number }
+  | { v: 1; type: "key_confirm"; mac: string }
+  | { v: 1; type: "verify_ready" }
+  | { v: 1; type: "handshake_timeout" }
+  | { v: 1; type: "leave_room" }
+  | { v: 1; type: "mac_fail" }
+  | { v: 1; type: "kick_reset" }
+  | { v: 1; type: "enc_signal"; frame: string }
+  | { v: 1; type: "ping" }
+  | { v: 1; type: "pong" };
+
+export type IncomingSignalEnvelope =
   | {
       v: 1;
       type: "joined";
@@ -33,21 +45,19 @@ export type SignalEnvelope =
   | { v: 1; type: "peer_reconnecting"; graceMs?: number }
   | { v: 1; type: "peer_left" }
   | { v: 1; type: "room_reset" }
-  | { v: 1; type: "ecdh_pub"; pub: string }
+  | { v: 1; type: "ecdh_pub"; pub: string; proto?: number }
   | { v: 1; type: "key_confirm"; mac: string }
-  | { v: 1; type: "verify_ready" }
   | { v: 1; type: "sync_verified" }
-  | { v: 1; type: "handshake_timeout" }
   | { v: 1; type: "room_interrupted" }
-  | { v: 1; type: "leave_room" }
   | { v: 1; type: "room_dissolved" }
-  | { v: 1; type: "mac_fail" }
-  | { v: 1; type: "kick_reset" }
   | { v: 1; type: "enc_signal"; frame: string }
   | { v: 1; type: "ping" }
   | { v: 1; type: "pong" }
   | { v: 1; type: "error"; code: ErrorCode };
 
+export type SignalEnvelope = IncomingSignalEnvelope;
+
+export const PROTOCOL_VERSION = 1;
 export const FRAME_VERSION = 1;
 
 export enum FrameType {

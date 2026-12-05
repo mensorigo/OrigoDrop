@@ -363,6 +363,7 @@
     "ERR_CRYPTO_FAILED": "加密协商或校验失败。",
     "ERR_REPLAY_DETECTED": "检测到异常重复或篡改数据包。",
     "ERR_PEER_MAC_FAILED": "密钥确认失败，对端密钥不匹配。",
+    "ERR_PROTOCOL_MISMATCH": "对端协议版本不兼容，请双方刷新或升级至最新版本。",
     "ERR_STORAGE_FAILED": "本地文件读写失败，请检查浏览器存储权限或可用空间。",
     "ERR_FILE_READ_FAILED": "无法读取所选文件，请确认文件未被移动或重新选择。",
     "ERR_CHANNEL_NOT_READY": "加密传输通道尚未就绪，请稍候片刻再发送。",

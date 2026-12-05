@@ -15,7 +15,7 @@ export class TransportCoordinator {
   private p2p: WebRTCChannel | null = null;
   private relay: WSSRelayChannel | null = null;
   private state: TransportState = "probing_p2p";
-  private probeTimer: number | null = null;
+  private probeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly relayEnabled: boolean,
@@ -45,7 +45,7 @@ export class TransportCoordinator {
       },
     });
 
-    this.probeTimer = window.setTimeout(() => {
+    this.probeTimer = setTimeout(() => {
       if (this.state === "probing_p2p") {
         if (this.relayEnabled && this.relay?.isOpen()) {
           logger.info("p2p probe timeout, falling back to relay");

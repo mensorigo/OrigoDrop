@@ -32,15 +32,17 @@ func NewService(enabled bool, gracePeriod time.Duration) Service {
 
 type noopService struct{}
 
-func (noopService) Enabled() bool                                         { return false }
-func (noopService) GracePeriod() time.Duration                            { return 0 }
-func (noopService) NewToken() string                                      { return "" }
-func (noopService) Reserve(string, string, string, time.Time) (time.Time, bool) { return time.Time{}, false }
-func (noopService) Claim(string, string, string, time.Time) bool          { return false }
-func (noopService) ActiveSlots(string, time.Time) map[string]bool         { return nil }
-func (noopService) HasActive(string, time.Time) bool                      { return false }
-func (noopService) Expire(time.Time) []string                             { return nil }
-func (noopService) ClearRoom(string)                                      {}
+func (noopService) Enabled() bool              { return false }
+func (noopService) GracePeriod() time.Duration { return 0 }
+func (noopService) NewToken() string           { return "" }
+func (noopService) Reserve(string, string, string, time.Time) (time.Time, bool) {
+	return time.Time{}, false
+}
+func (noopService) Claim(string, string, string, time.Time) bool  { return false }
+func (noopService) ActiveSlots(string, time.Time) map[string]bool { return nil }
+func (noopService) HasActive(string, time.Time) bool              { return false }
+func (noopService) Expire(time.Time) []string                     { return nil }
+func (noopService) ClearRoom(string)                              {}
 
 type reservation struct {
 	token     string

@@ -47,12 +47,12 @@ export function DynamicGlassCard({
   const rotateXTo = useRef<gsap.QuickToFunc | null>(null);
   const rotateYTo = useRef<gsap.QuickToFunc | null>(null);
   const hoveredRef = useRef(false);
-  const clearTimerRef = useRef<number | null>(null);
+  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reducedMotionRef = useRef(false);
 
   const cancelClearTimer = () => {
     if (clearTimerRef.current !== null) {
-      window.clearTimeout(clearTimerRef.current);
+      clearTimeout(clearTimerRef.current);
       clearTimerRef.current = null;
     }
   };
@@ -87,7 +87,7 @@ export function DynamicGlassCard({
     rotateXTo.current?.(0);
     rotateYTo.current?.(0);
     cancelClearTimer();
-    clearTimerRef.current = window.setTimeout(() => {
+    clearTimerRef.current = setTimeout(() => {
       clearTimerRef.current = null;
       const card = cardRef.current;
       if (card && !hoveredRef.current) {

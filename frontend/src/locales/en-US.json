@@ -363,6 +363,7 @@
     "ERR_CRYPTO_FAILED": "Encryption handshake or verification failed.",
     "ERR_REPLAY_DETECTED": "Replay or tampered packet detected.",
     "ERR_PEER_MAC_FAILED": "Key confirmation failed; peer secret mismatch.",
+    "ERR_PROTOCOL_MISMATCH": "Peer protocol version mismatch. Please refresh or update both clients.",
     "ERR_STORAGE_FAILED": "Failed to read or write local file. Check browser permissions or free space.",
     "ERR_FILE_READ_FAILED": "Could not read the selected file. Please re-select and try again.",
     "ERR_CHANNEL_NOT_READY": "Encrypted transport channel is not ready yet. Please try again in a moment.",

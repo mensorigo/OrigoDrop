@@ -14,7 +14,7 @@ import { VerificationStepper } from "@/components/room/VerificationStepper";
 import { resolveCardHeading, resolveCreatorSteps } from "@/components/room/waitingConfig";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import type { DerivedIdentity } from "@/crypto/derive";
+import type { DerivedIdentity } from "@/types/identity";
 import type { VerificationPhase } from "@/hooks/useRoomFlow";
 import { useRoomShare } from "@/hooks/useRoomShare";
 

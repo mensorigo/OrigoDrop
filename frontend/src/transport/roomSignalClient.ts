@@ -1,5 +1,5 @@
 import { normalizeError, type ErrorCode } from "@/errors/appError";
-import type { SignalEnvelope } from "@/types/protocol";
+import type { IncomingSignalEnvelope, OutgoingSignalEnvelope } from "@/types/protocol";
 
 export interface RuntimeTransportConfig {
   iceServers: RTCIceServer[];
@@ -14,7 +14,7 @@ export interface RoomSignalResume {
 }
 
 export interface RoomSignalClientCallbacks {
-  onEnvelope: (msg: SignalEnvelope) => Promise<void>;
+  onEnvelope: (msg: IncomingSignalEnvelope) => Promise<void>;
   onBinary: (data: Uint8Array) => Promise<void>;
   onSocketError: () => void;
   onSocketClose: (ev: CloseEvent) => void;
@@ -29,6 +29,8 @@ const CLOSE_REASON_CODES: Record<number, ErrorCode> = {
 };
 
 const FALLBACK_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+const ICE_FETCH_TIMEOUT_MS = 2500;
+const JOIN_TIMEOUT_MS = 8000;
 
 export function resolveCloseErrorCode(ev: CloseEvent): ErrorCode | null {
   if (CLOSE_REASON_CODES[ev.code]) {
@@ -50,7 +52,7 @@ export async function fetchRuntimeTransportConfig(
   const iceCtrl = new AbortController();
   const onAbort = () => iceCtrl.abort();
   parentSignal.addEventListener("abort", onAbort);
-  const timer = window.setTimeout(() => iceCtrl.abort(), 2500);
+  const timer = setTimeout(() => iceCtrl.abort(), ICE_FETCH_TIMEOUT_MS);
   try {
     const res = await fetch("/api/ice-servers", { signal: iceCtrl.signal });
     if (res.ok) {
@@ -70,7 +72,7 @@ export async function fetchRuntimeTransportConfig(
   } catch {
     void 0;
   } finally {
-    window.clearTimeout(timer);
+    clearTimeout(timer);
     parentSignal.removeEventListener("abort", onAbort);
   }
   return {
@@ -83,7 +85,7 @@ export async function fetchRuntimeTransportConfig(
 
 export class RoomSignalClient {
   private ws: WebSocket | null = null;
-  private joinTimer: number | null = null;
+  private joinTimer: ReturnType<typeof setTimeout> | null = null;
   private msgQueue: Promise<void> = Promise.resolve();
 
   socket(): WebSocket | null {
@@ -112,12 +114,12 @@ export class RoomSignalClient {
     this.ws = ws;
 
     if (!resume) {
-      this.joinTimer = window.setTimeout(() => {
+      this.joinTimer = setTimeout(() => {
         this.joinTimer = null;
         if (!signal.aborted) {
           callbacks.onJoinTimeout();
         }
-      }, 8000);
+      }, JOIN_TIMEOUT_MS);
     }
 
     ws.onmessage = (event) => {
@@ -128,7 +130,7 @@ export class RoomSignalClient {
             await callbacks.onBinary(new Uint8Array(event.data));
             return;
           }
-          const msg = JSON.parse(event.data as string) as SignalEnvelope;
+          const msg = JSON.parse(event.data as string) as IncomingSignalEnvelope;
           await callbacks.onEnvelope(msg);
         },
         callbacks.onUnhandledError,
@@ -155,7 +157,7 @@ export class RoomSignalClient {
     this.msgQueue = this.msgQueue.then(task).catch((e) => onError(normalizeError(e)));
   }
 
-  sendEnvelope(env: SignalEnvelope): void {
+  sendEnvelope(env: OutgoingSignalEnvelope): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify(env));
@@ -167,7 +169,7 @@ export class RoomSignalClient {
 
   clearJoinTimer(): void {
     if (this.joinTimer !== null) {
-      window.clearTimeout(this.joinTimer);
+      clearTimeout(this.joinTimer);
       this.joinTimer = null;
     }
   }

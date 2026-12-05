@@ -3,6 +3,9 @@ import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { sanitizeFilename } from "@/storage/sanitize";
 import type { FileSink } from "@/storage/sink.interface";
 
+const SW_READY_TIMEOUT_MS = 5000;
+const SW_IFRAME_CLEANUP_MS = 60_000;
+
 export class ServiceWorkerSink implements FileSink {
   private readonly writer: OrderedChunkWriter;
 
@@ -29,7 +32,10 @@ export class ServiceWorkerSink implements FileSink {
     const safeName = sanitizeFilename(filename);
 
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new AppError("ERR_STORAGE_FAILED", true)), 5000);
+      const timer = setTimeout(
+        () => reject(new AppError("ERR_STORAGE_FAILED", true)),
+        SW_READY_TIMEOUT_MS,
+      );
       channel.port1.onmessage = (event) => {
         if (event.data?.type === "READY") {
           clearTimeout(timer);
@@ -48,7 +54,7 @@ export class ServiceWorkerSink implements FileSink {
     document.body.appendChild(iframe);
     setTimeout(() => {
       iframe.remove();
-    }, 60000);
+    }, SW_IFRAME_CLEANUP_MS);
 
     return new ServiceWorkerSink(channel.port1);
   }

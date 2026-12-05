@@ -65,8 +65,10 @@ export function useOrigoDrop(): UseOrigoDropResult {
     }
     identityRef.current = null;
     sessionRef.current?.destroy();
+    sessionRef.current = null;
     transferRef.current?.resetTransfers();
     transferRef.current?.revokeMediaUrls();
+    transferRef.current = null;
     setIdentity(null);
     setRoomCreatedAt(null);
     setEntryMode("creator");
@@ -77,58 +79,75 @@ export function useOrigoDrop(): UseOrigoDropResult {
     setRoomState("idle");
   }, []);
 
-  if (!sessionRef.current) {
-    sessionRef.current = new RoomSession({
-      onRoomStateChange: setRoomState,
-      onTransportStateChange: setTransportState,
-      onSasCodeChange: setSasCode,
-      onVerifySyncedChange: setVerifySynced,
-      onError: setLastError,
-      onTransferAbort: () => transferRef.current?.failActiveTransfers(),
-      onDissolved: (code) => resetSessionToEntry(code),
-      onAppFrame: async (type, seq, fileIdBytes, plaintext) => {
-        await transferRef.current?.handlePayloadFrame(type, seq, fileIdBytes, plaintext);
-      },
-    });
-  }
+  const callbacksRef = useRef({
+    resetSessionToEntry,
+    acquireWakeLock,
+    releaseWakeLock,
+  });
+  callbacksRef.current = {
+    resetSessionToEntry,
+    acquireWakeLock,
+    releaseWakeLock,
+  };
 
-  if (!transferRef.current) {
-    transferRef.current = new FileTransferEngine({
-      getChannel: () => sessionRef.current?.activeChannel() ?? null,
-      getCipher: () => sessionRef.current?.getCipher() ?? null,
-      acquireWakeLock,
-      releaseWakeLock,
-      onChatItemAdd: (item) => setMessages((prev) => [...prev, item]),
-      onFileItemUpdate: (fileId, patch) => {
-        setMessages((prev) =>
-          prev.map((m) => (m.kind === "file" && m.fileId === fileId ? { ...m, ...patch } : m)),
-        );
-      },
-      onMessagesRead: (ids) => {
-        const idSet = new Set(ids);
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.sender === "self" && idSet.has(m.id) && !m.read ? { ...m, read: true } : m,
-          ),
-        );
-      },
-      onTransferBytes: (bytes) => void reportTransferStat(bytes),
-      onSaveResult: setLastSaveResult,
-      onError: setLastError,
-    });
-  }
-
-  const connectWithIdentity = useCallback(async (derived: DerivedIdentity) => {
-    transferRef.current?.resetTransfers();
-    leftViaPageHideRef.current = false;
-    identityRef.current = derived;
-    setLastError(null);
-    setSasCode(null);
-    setVerifySynced(false);
-    setRoomCreatedAt(Date.now());
-    setIdentity(derived);
-    await sessionRef.current?.connect(derived);
+  const ensureInstances = useCallback(() => {
+    if (!sessionRef.current) {
+      sessionRef.current = new RoomSession({
+        onRoomStateChange: setRoomState,
+        onTransportStateChange: setTransportState,
+        onSasCodeChange: setSasCode,
+        onVerifySyncedChange: setVerifySynced,
+        onError: setLastError,
+        onTransferAbort: () => transferRef.current?.failActiveTransfers(),
+        onDissolved: (code) => callbacksRef.current.resetSessionToEntry(code),
+        onAppFrame: async (type, seq, fileIdBytes, plaintext) => {
+          await transferRef.current?.handlePayloadFrame(type, seq, fileIdBytes, plaintext);
+        },
+      });
+    }
+    if (!transferRef.current) {
+      transferRef.current = new FileTransferEngine({
+        getChannel: () => sessionRef.current?.activeChannel() ?? null,
+        getCipher: () => sessionRef.current?.getCipher() ?? null,
+        acquireWakeLock: () => callbacksRef.current.acquireWakeLock(),
+        releaseWakeLock: () => callbacksRef.current.releaseWakeLock(),
+        onChatItemAdd: (item) => setMessages((prev) => [...prev, item]),
+        onFileItemUpdate: (fileId, patch) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.kind === "file" && m.fileId === fileId ? { ...m, ...patch } : m)),
+          );
+        },
+        onMessagesRead: (ids) => {
+          const idSet = new Set(ids);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.sender === "self" && idSet.has(m.id) && !m.read ? { ...m, read: true } : m,
+            ),
+          );
+        },
+        onTransferBytes: (bytes) => void reportTransferStat(bytes),
+        onSaveResult: setLastSaveResult,
+        onError: setLastError,
+      });
+    }
+    return { session: sessionRef.current, transfer: transferRef.current };
   }, []);
+
+  const connectWithIdentity = useCallback(
+    async (derived: DerivedIdentity) => {
+      const { session, transfer } = ensureInstances();
+      transfer.resetTransfers();
+      leftViaPageHideRef.current = false;
+      identityRef.current = derived;
+      setLastError(null);
+      setSasCode(null);
+      setVerifySynced(false);
+      setRoomCreatedAt(Date.now());
+      setIdentity(derived);
+      await session.connect(derived);
+    },
+    [ensureInstances],
+  );
 
   const createRoom = useCallback(async () => {
     const derived = await deriveIdentity(generateSecretBytes());
@@ -252,8 +271,10 @@ export function useOrigoDrop(): UseOrigoDropResult {
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
       sessionRef.current?.destroy();
+      sessionRef.current = null;
       transferRef.current?.resetTransfers();
       transferRef.current?.revokeMediaUrls();
+      transferRef.current = null;
     };
   }, [connectWithIdentity, resetSessionToEntry]);
 

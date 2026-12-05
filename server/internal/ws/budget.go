@@ -6,12 +6,12 @@ import (
 )
 
 type RelayBudget struct {
-	mu           sync.Mutex
-	dayKey       string
-	globalBytes  int64
-	ipBytes      map[string]int64
-	ipLimit      int64
-	globalLimit  int64
+	mu          sync.Mutex
+	dayKey      string
+	globalBytes int64
+	ipBytes     map[string]int64
+	ipLimit     int64
+	globalLimit int64
 }
 
 func NewRelayBudget(ipDailyBytes, globalDailyBytes int64) *RelayBudget {

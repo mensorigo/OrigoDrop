@@ -24,3 +24,7 @@ Please include:
 - The affected version or commit hash.
 
 We aim to acknowledge reports within 72 hours and coordinate a fix before public disclosure.
+
+## Protocol Specification
+
+The frozen v1 wire protocol (HKDF derivation, ECDH handshake, key confirmation MAC, AES-256-GCM framing, and replay protection) is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).

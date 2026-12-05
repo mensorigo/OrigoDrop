@@ -20,6 +20,8 @@ export interface RoomSidebarProps {
   onLeave: () => void;
 }
 
+const METRICS_TICK_MS = 1000;
+
 const COMPACT_TRANSPORT_KEY: Record<TransportState, string> = {
   p2p_connected: "room.compactP2p",
   relay_connected: "room.compactRelay",
@@ -92,8 +94,8 @@ export function RoomSidebar({
       setTransferMemBytes(getTransferMemoryBytes());
     };
     tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
+    const timer = setInterval(tick, METRICS_TICK_MS);
+    return () => clearInterval(timer);
   }, [collapsed, getTransferMemoryBytes]);
 
   const elapsedSec = createdAt !== null ? Math.max(0, Math.floor((nowMs - createdAt) / 1000)) : 0;

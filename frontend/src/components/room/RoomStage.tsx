@@ -7,7 +7,7 @@ import { ChatFeed } from "@/components/room/ChatFeed";
 import { RoomDropOverlay } from "@/components/room/RoomDropOverlay";
 import { RoomSidebar } from "@/components/room/RoomSidebar";
 import { useFileDrop } from "@/hooks/useFileDrop";
-import { isRasterImageFile, isVideoFile } from "@/transfer/mediaThumbnail";
+import { isRasterImageFile, isVideoFile } from "@/lib/media";
 import type { ChatItem, RoomState, TransportState } from "@/types/protocol";
 
 const EXPANDED_SIDEBAR_OFFSET_CLASS = "md:pl-[304px] min-[1480px]:pl-0";

@@ -16,33 +16,60 @@ import (
 )
 
 type Manager struct {
-	mu        sync.RWMutex
-	rooms     map[string]*Room
-	ipRooms   map[string]int
-	blacklist map[string]time.Time
-	cfg       config.RoomConfig
-	relayCfg  config.RelayConfig
-	reconnect reconnect.Service
-	log       *slog.Logger
+	mu              sync.RWMutex
+	rooms           map[string]*Room
+	ipRooms         map[string]int
+	blacklist       map[string]time.Time
+	cfg             config.RoomConfig
+	msgMaxFramesSec int
+	reconnect       reconnect.Service
+	onDestroyed     func(roomID string)
+	log             *slog.Logger
 }
 
-func NewManager(cfg config.RoomConfig, relayCfg config.RelayConfig, log *slog.Logger) *Manager {
-	return NewManagerWithReconnect(cfg, relayCfg, log, reconnect.NewService(cfg.ReconnectEnabled, cfg.GracePeriod))
+func NewManager(cfg config.RoomConfig, msgMaxFramesSec int, log *slog.Logger) *Manager {
+	return NewManagerWithReconnect(cfg, msgMaxFramesSec, log, reconnect.NewService(cfg.ReconnectEnabled, cfg.GracePeriod))
 }
 
-func NewManagerWithReconnect(cfg config.RoomConfig, relayCfg config.RelayConfig, log *slog.Logger, svc reconnect.Service) *Manager {
+func NewManagerWithReconnect(cfg config.RoomConfig, msgMaxFramesSec int, log *slog.Logger, svc reconnect.Service) *Manager {
 	if svc == nil {
 		svc = reconnect.NewService(false, 0)
 	}
-	return &Manager{
-		rooms:     make(map[string]*Room),
-		ipRooms:   make(map[string]int),
-		blacklist: make(map[string]time.Time),
-		cfg:       cfg,
-		relayCfg:  relayCfg,
-		reconnect: svc,
-		log:       log,
+	if msgMaxFramesSec <= 0 {
+		msgMaxFramesSec = 60
 	}
+	return &Manager{
+		rooms:           make(map[string]*Room),
+		ipRooms:         make(map[string]int),
+		blacklist:       make(map[string]time.Time),
+		cfg:             cfg,
+		msgMaxFramesSec: msgMaxFramesSec,
+		reconnect:       svc,
+		log:             log,
+	}
+}
+
+func (m *Manager) SetOnRoomDestroyed(fn func(roomID string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onDestroyed = fn
+}
+
+func (m *Manager) OtherPeer(roomID, selfSlot string) *Peer {
+	m.mu.RLock()
+	r, ok := m.rooms[roomID]
+	m.mu.RUnlock()
+	if !ok {
+		return nil
+	}
+	r.Mu.RLock()
+	defer r.Mu.RUnlock()
+	for slot, p := range r.Peers {
+		if slot != selfSlot {
+			return p
+		}
+	}
+	return nil
 }
 
 func IsValidRoomID(id string) bool {
@@ -91,17 +118,12 @@ func (m *Manager) JoinWithResume(roomID, ipPrefix string, conn PeerConn, reconne
 			e := errs.MaxRoomsPerIP
 			return nil, &e
 		}
-		var byteLimiter *rate.Limiter
-		if m.relayCfg.RoomRateBytesSec > 0 {
-			byteLimiter = rate.NewLimiter(rate.Limit(m.relayCfg.RoomRateBytesSec), int(m.relayCfg.MaxFrameBytes)*2)
-		}
 		r = &Room{
 			ID:            roomID,
 			CreatedAt:     now,
 			CreatorPrefix: ipPrefix,
 			Peers:         make(map[string]*Peer, 2),
 			VerifyReady:   make(map[string]bool, 2),
-			RelayRate:     byteLimiter,
 		}
 		m.rooms[roomID] = r
 		m.ipRooms[ipPrefix]++
@@ -136,7 +158,7 @@ func (m *Manager) JoinWithResume(roomID, ipPrefix string, conn PeerConn, reconne
 		Conn:        conn,
 		LastPong:    now,
 		JoinedAt:    now,
-		MsgRate:     rate.NewLimiter(rate.Limit(m.relayCfg.RoomMaxFramesSec), m.relayCfg.RoomMaxFramesSec*2),
+		MsgRate:     rate.NewLimiter(rate.Limit(m.msgMaxFramesSec), m.msgMaxFramesSec*2),
 	}
 	r.Peers[slot] = peer
 	if !restored {
@@ -149,7 +171,7 @@ func (m *Manager) JoinWithResume(roomID, ipPrefix string, conn PeerConn, reconne
 	m.log.Info("peer joined", "room", logger.MaskRoomID(roomID), "slot", slot, "count", len(r.Peers), "restored", restored)
 
 	return &JoinResult{
-		Room:      r,
+		RoomID:    r.ID,
 		Peer:      peer,
 		PeerCount: len(r.Peers),
 		Restored:  restored,

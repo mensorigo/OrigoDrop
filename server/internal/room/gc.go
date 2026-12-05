@@ -100,6 +100,9 @@ func (m *Manager) IsBlacklisted(roomID string) bool {
 
 func (m *Manager) destroyLocked(r *Room, now time.Time) {
 	m.reconnect.ClearRoom(r.ID)
+	if m.onDestroyed != nil {
+		m.onDestroyed(r.ID)
+	}
 	delete(m.rooms, r.ID)
 	if count := m.ipRooms[r.CreatorPrefix]; count <= 1 {
 		delete(m.ipRooms, r.CreatorPrefix)

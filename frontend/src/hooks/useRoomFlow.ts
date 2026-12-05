@@ -121,14 +121,14 @@ export function useRoomFlow({
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const instant = document.hidden || reducedMotion;
       const elapsed = performance.now() - verifyingStartedAtRef.current;
-      const timers: number[] = [];
+      const timers: Array<ReturnType<typeof setTimeout>> = [];
 
       if (instant || elapsed >= KEX_BEAT_MS) {
         setVerificationPhase("verifying_auth");
       } else {
         setVerificationPhase("verifying_kex");
         timers.push(
-          window.setTimeout(() => {
+          setTimeout(() => {
             setVerificationPhase("verifying_auth");
           }, KEX_BEAT_MS - elapsed),
         );
@@ -137,7 +137,7 @@ export function useRoomFlow({
       if (roomState === "negotiating_key") {
         const handshakeRemaining = Math.max(0, HANDSHAKE_TIMEOUT_MS - elapsed);
         timers.push(
-          window.setTimeout(() => {
+          setTimeout(() => {
             onHandshakeTimeout();
           }, handshakeRemaining),
         );
@@ -150,7 +150,7 @@ export function useRoomFlow({
             onSignalVerifyReady();
           } else {
             timers.push(
-              window.setTimeout(() => {
+              setTimeout(() => {
                 if (!sentVerifyReadyRef.current) {
                   sentVerifyReadyRef.current = true;
                   onSignalVerifyReady();
@@ -161,7 +161,7 @@ export function useRoomFlow({
         }
 
         timers.push(
-          window.setTimeout(() => {
+          setTimeout(() => {
             onHandshakeTimeout();
           }, waitReadyMs + SYNC_WAIT_TIMEOUT_MS),
         );
@@ -169,7 +169,7 @@ export function useRoomFlow({
 
       return () => {
         for (const id of timers) {
-          window.clearTimeout(id);
+          clearTimeout(id);
         }
       };
     }
@@ -204,11 +204,11 @@ export function useRoomFlow({
 
     setVerificationPhase(exitDelay === 0 ? "exiting" : "verified");
 
-    const tExit = window.setTimeout(() => {
+    const tExit = setTimeout(() => {
       setVerificationPhase("exiting");
     }, exitDelay);
 
-    const tSafety = window.setTimeout(() => {
+    const tSafety = setTimeout(() => {
       notifyExitComplete();
     }, safetyDelay);
 
@@ -224,8 +224,8 @@ export function useRoomFlow({
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
-      window.clearTimeout(tExit);
-      window.clearTimeout(tSafety);
+      clearTimeout(tExit);
+      clearTimeout(tSafety);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [hasIdentity, roomId, roomState, verifySynced, hasMessages, notifyExitComplete]);

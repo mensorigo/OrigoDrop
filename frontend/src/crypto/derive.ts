@@ -1,14 +1,10 @@
 import { AppError } from "@/errors/appError";
 import { encodeCrockford88, parseSecretString } from "@/crypto/crockford";
+import type { DerivedIdentity } from "@/types/identity";
+
+export type { DerivedIdentity };
 
 const TEXT_ENCODER = new TextEncoder();
-
-export interface DerivedIdentity {
-  secretBytes: Uint8Array;
-  secretCode: string;
-  roomId: string;
-  psk: Uint8Array;
-}
 
 export function generateSecretBytes(): Uint8Array {
   const buf = new Uint8Array(11);

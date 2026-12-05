@@ -39,7 +39,7 @@ export function useRemoteNotices(pollIntervalMs = DEFAULT_POLL_INTERVAL_MS) {
   }, []);
 
   useEffect(() => {
-    let timerId: number | null = null;
+    let timerId: ReturnType<typeof setInterval> | null = null;
     let ctrl: AbortController | null = null;
 
     const runPoll = () => {
@@ -52,26 +52,26 @@ export function useRemoteNotices(pollIntervalMs = DEFAULT_POLL_INTERVAL_MS) {
     const onVisibilityChange = () => {
       if (document.hidden) {
         if (timerId !== null) {
-          window.clearInterval(timerId);
+          clearInterval(timerId);
           timerId = null;
         }
         ctrl?.abort();
       } else {
         runPoll();
         if (timerId === null) {
-          timerId = window.setInterval(runPoll, pollIntervalMs);
+          timerId = setInterval(runPoll, pollIntervalMs);
         }
       }
     };
 
     runPoll();
     if (!document.hidden) {
-      timerId = window.setInterval(runPoll, pollIntervalMs);
+      timerId = setInterval(runPoll, pollIntervalMs);
     }
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
-      if (timerId !== null) window.clearInterval(timerId);
+      if (timerId !== null) clearInterval(timerId);
       ctrl?.abort();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };

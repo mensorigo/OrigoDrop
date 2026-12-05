@@ -1,10 +1,10 @@
 import gsap from "gsap";
 import { AlertCircle, ArrowRight, CheckCircle2, Loader2, X } from "lucide-react";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { formatSecretInput, inspectSecretInput } from "@/crypto/crockford";
+import { useSecretInput } from "@/hooks/useSecretInput";
 
 export interface EntryJoinCardProps {
   busyAction: "create" | "join" | null;
@@ -13,13 +13,10 @@ export interface EntryJoinCardProps {
 
 export function EntryJoinCard({ busyAction, onJoin }: EntryJoinCardProps) {
   const { t } = useTranslation();
-  const [codeInput, setCodeInput] = useState("");
+  const { value: codeInput, inspect, isValid: isValidSecret, onChange, clear } = useSecretInput();
   const [joinFocused, setJoinFocused] = useState(false);
 
   const inputBoxRef = useRef<HTMLDivElement | null>(null);
-
-  const inspect = useMemo(() => inspectSecretInput(codeInput), [codeInput]);
-  const isValidSecret = inspect.status === "valid";
 
   const triggerInvalidShake = () => {
     const box = inputBoxRef.current;
@@ -102,7 +99,7 @@ export function EntryJoinCard({ busyAction, onJoin }: EntryJoinCardProps) {
                   value={codeInput}
                   onFocus={() => setJoinFocused(true)}
                   onBlur={() => setJoinFocused(false)}
-                  onChange={(e) => setCodeInput((prev) => formatSecretInput(e.target.value, prev))}
+                  onChange={(e) => onChange(e.target.value)}
                   placeholder={t("entry.codePlaceholder")}
                   className="min-w-0 flex-1 bg-transparent font-mono text-xs tabular-nums tracking-wider text-foreground outline-none placeholder:text-muted-foreground"
                   disabled={busyAction !== null}
@@ -110,7 +107,7 @@ export function EntryJoinCard({ busyAction, onJoin }: EntryJoinCardProps) {
                 {codeInput.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setCodeInput("")}
+                    onClick={clear}
                     aria-label={t("entry.clearButton")}
                     className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[#0F172A]/10 hover:text-foreground dark:hover:bg-white/10"
                   >

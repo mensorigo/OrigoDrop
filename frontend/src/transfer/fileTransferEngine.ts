@@ -3,6 +3,7 @@ import { SessionCipher, ZERO_FILE_ID } from "@/crypto/cipher";
 import { toHex } from "@/crypto/derive";
 import { AppError, normalizeError } from "@/errors/appError";
 import { sanitizeFilename } from "@/storage/sanitize";
+import { CreditWindow } from "@/transfer/creditWindow";
 import { FileReceiver, type SaveResultNotice } from "@/transfer/fileReceiver";
 import { decodeInlineImage } from "@/transfer/imageCodec";
 import { extractMediaThumbnail } from "@/transfer/mediaThumbnail";
@@ -29,9 +30,7 @@ interface ActiveSendFile {
   file: File;
   fileIdBytes: Uint8Array;
   fileIdHex: string;
-  creditBytes: number;
-  creditWaiters: Array<() => void>;
-  aborted: boolean;
+  credits: CreditWindow;
 }
 
 export interface FileTransferEngineDeps {
@@ -68,8 +67,7 @@ export class FileTransferEngine {
 
   resetTransfers(): void {
     for (const entry of this.activeSendFiles.values()) {
-      entry.aborted = true;
-      for (const wake of entry.creditWaiters.splice(0)) wake();
+      entry.credits.abort();
     }
     this.activeSendFiles.clear();
     this.activeSendCount = 0;
@@ -79,8 +77,7 @@ export class FileTransferEngine {
 
   failActiveTransfers(): void {
     for (const [fileId, entry] of this.activeSendFiles.entries()) {
-      entry.aborted = true;
-      for (const wake of entry.creditWaiters.splice(0)) wake();
+      entry.credits.abort();
       this.deps.onFileItemUpdate(fileId, { status: "failed" });
     }
     this.activeSendFiles.clear();
@@ -146,9 +143,7 @@ export class FileTransferEngine {
       file,
       fileIdBytes,
       fileIdHex,
-      creditBytes: appConfig.recvWindowBytes,
-      creditWaiters: [],
-      aborted: false,
+      credits: new CreditWindow(appConfig.recvWindowBytes),
     });
 
     const meta: FileMetaPayload = {
@@ -203,8 +198,7 @@ export class FileTransferEngine {
     this.receiver.discard(fileId);
     const sendEntry = this.activeSendFiles.get(fileId);
     if (sendEntry) {
-      sendEntry.aborted = true;
-      for (const wake of sendEntry.creditWaiters.splice(0)) wake();
+      sendEntry.credits.abort();
       this.activeSendFiles.delete(fileId);
     }
   }
@@ -252,10 +246,7 @@ export class FileTransferEngine {
       case FrameType.CreditAck: {
         const ack = JSON.parse(TEXT_DECODER.decode(plaintext)) as CreditAckPayload;
         const sendEntry = this.activeSendFiles.get(ack.fileId);
-        if (sendEntry) {
-          sendEntry.creditBytes += ack.creditBytes;
-          for (const w of sendEntry.creditWaiters.splice(0)) w();
-        }
+        sendEntry?.credits.grant(ack.creditBytes);
         break;
       }
       case FrameType.FileComplete: {
@@ -289,26 +280,6 @@ export class FileTransferEngine {
     await ch.sendFrame(frame);
   }
 
-  private waitForCredit(entry: ActiveSendFile): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const onWake = () => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        resolve();
-      };
-      const timer = window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        const idx = entry.creditWaiters.indexOf(onWake);
-        if (idx >= 0) entry.creditWaiters.splice(idx, 1);
-        reject(new AppError("ERR_CONN_INTERRUPTED", true, "CreditAck timeout"));
-      }, CREDIT_WAIT_TIMEOUT_MS);
-      entry.creditWaiters.push(onWake);
-    });
-  }
-
   private async pumpFileChunks(fileIdHex: string): Promise<void> {
     const entry = this.activeSendFiles.get(fileIdHex);
     const cipher = this.deps.getCipher();
@@ -328,15 +299,13 @@ export class FileTransferEngine {
 
     try {
       while (offset < entry.file.size) {
-        if (entry.aborted) return;
+        if (entry.credits.isAborted) return;
         if (!pinnedCh.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
 
         const needed = Math.min(chunkSize, entry.file.size - offset);
-        while (entry.creditBytes < needed) {
-          await this.waitForCredit(entry);
-          if (entry.aborted) return;
-          if (!pinnedCh.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
-        }
+        await entry.credits.waitFor(needed, CREDIT_WAIT_TIMEOUT_MS);
+        if (entry.credits.isAborted) return;
+        if (!pinnedCh.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
 
         const end = Math.min(offset + chunkSize, entry.file.size);
         let sliceBuf: Uint8Array;
@@ -355,7 +324,7 @@ export class FileTransferEngine {
         );
         await pinnedCh.sendFrame(encrypted);
 
-        entry.creditBytes -= sliceBuf.byteLength;
+        entry.credits.consume(sliceBuf.byteLength);
         offset = end;
         seq += 1;
 
@@ -366,7 +335,7 @@ export class FileTransferEngine {
         }
       }
 
-      if (entry.aborted) return;
+      if (entry.credits.isAborted) return;
       await this.sendControlFrame(
         FrameType.FileComplete,
         entry.fileIdBytes,
@@ -379,7 +348,7 @@ export class FileTransferEngine {
       this.deps.onTransferBytes(entry.file.size);
       this.deps.onFileItemUpdate(fileIdHex, { progress: 100, status: "completed" });
     } catch (err) {
-      if (!entry.aborted) {
+      if (!entry.credits.isAborted) {
         this.deps.onError(normalizeError(err));
         this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
       }

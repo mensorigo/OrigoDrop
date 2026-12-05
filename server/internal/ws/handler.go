@@ -44,6 +44,7 @@ func (w *wsConnWrapper) Close(code int, reason string) error {
 type Handler struct {
 	rooms     *room.Manager
 	budget    *RelayBudget
+	roomQuota *RoomRelayQuota
 	extractor *middleware.ClientIPExtractor
 	cfg       config.Config
 	log       *slog.Logger
@@ -61,9 +62,12 @@ func NewHandler(
 	cfg config.Config,
 	log *slog.Logger,
 ) *Handler {
+	roomQuota := NewRoomRelayQuota(cfg.Relay)
+	rooms.SetOnRoomDestroyed(roomQuota.Delete)
 	return &Handler{
 		rooms:     rooms,
 		budget:    budget,
+		roomQuota: roomQuota,
 		extractor: extractor,
 		cfg:       cfg,
 		log:       log,
@@ -135,7 +139,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Restored:    joined.Restored,
 	})
 
-	if other := h.findOtherPeer(joined.Room, joined.Peer.Slot); other != nil {
+	if other := h.rooms.OtherPeer(joined.RoomID, joined.Peer.Slot); other != nil {
 		go h.sendEnvelope(other.Conn, room.Envelope{
 			V:         1,
 			Type:      "peer_joined",
@@ -144,11 +148,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	h.startPingLoop(ctx, joined.Room.ID, joined.Peer)
-	h.readLoop(ctx, joined.Room, joined.Peer, &intentionalLeave)
+	h.startPingLoop(ctx, joined.RoomID, joined.Peer)
+	h.readLoop(ctx, joined.RoomID, joined.Peer, &intentionalLeave)
 }
 
-func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer, intentionalLeave *atomic.Bool) {
+func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, intentionalLeave *atomic.Bool) {
 	for {
 		msgType, data, err := peer.Conn.(*wsConnWrapper).conn.Read(ctx)
 		if err != nil {
@@ -159,14 +163,14 @@ func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer, 
 			return
 		}
 
-		h.rooms.TouchPong(rm.ID, peer.Slot, peer.ID)
+		h.rooms.TouchPong(roomID, peer.Slot, peer.ID)
 
 		if msgType == websocket.MessageBinary {
 			if !h.cfg.Relay.Enabled {
 				h.sendEnvelope(peer.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrRelayDisabled})
 				continue
 			}
-			if !h.forwardBinary(ctx, rm, peer, data) {
+			if !h.forwardBinary(ctx, roomID, peer, data) {
 				return
 			}
 			continue
@@ -186,9 +190,9 @@ func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer, 
 		case "ping":
 			h.sendEnvelope(peer.Conn, room.Envelope{V: 1, Type: "pong"})
 		case "pong":
-			h.rooms.TouchPong(rm.ID, peer.Slot, peer.ID)
+			h.rooms.TouchPong(roomID, peer.Slot, peer.ID)
 		case "mac_fail":
-			destroyed, kicked := h.rooms.ReportMACFailure(rm.ID, peer.Slot)
+			destroyed, kicked := h.rooms.ReportMACFailure(roomID, peer.Slot)
 			if kicked != nil {
 				h.sendErrorAndClose(kicked.Conn, errs.Kicked)
 			}
@@ -199,18 +203,18 @@ func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer, 
 			intentionalLeave.Store(true)
 			return
 		case "handshake_timeout":
-			if other := h.rooms.Dissolve(rm.ID, peer.Slot, peer.ID); other != nil {
+			if other := h.rooms.Dissolve(roomID, peer.Slot, peer.ID); other != nil {
 				h.sendEnvelope(other.Conn, room.Envelope{V: 1, Type: "room_interrupted"})
 				_ = other.Conn.Close(errs.ConnInterrupted.WSCode, string(errs.ConnInterrupted.Code))
 			}
 			return
 		case "kick_reset":
-			if kicked := h.rooms.KickAndReset(rm.ID, peer.Slot); kicked != nil {
+			if kicked := h.rooms.KickAndReset(roomID, peer.Slot); kicked != nil {
 				h.sendErrorAndClose(kicked.Conn, errs.Kicked)
 			}
 			h.sendEnvelope(peer.Conn, room.Envelope{V: 1, Type: "room_reset"})
 		case "verify_ready":
-			if peers := h.rooms.MarkVerifyReady(rm.ID, peer.Slot, peer.ID); len(peers) == 2 {
+			if peers := h.rooms.MarkVerifyReady(roomID, peer.Slot, peer.ID); len(peers) == 2 {
 				syncMsg := room.Envelope{V: 1, Type: "sync_verified"}
 				for _, target := range peers {
 					target := target
@@ -218,21 +222,21 @@ func (h *Handler) readLoop(ctx context.Context, rm *room.Room, peer *room.Peer, 
 				}
 			}
 		case "ecdh_pub", "key_confirm", "enc_signal":
-			if other := h.findOtherPeer(rm, peer.Slot); other != nil {
+			if other := h.rooms.OtherPeer(roomID, peer.Slot); other != nil {
 				h.forwardText(ctx, other.Conn, data)
 			}
 		}
 	}
 }
 
-func (h *Handler) forwardBinary(ctx context.Context, rm *room.Room, sender *room.Peer, data []byte) bool {
+func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room.Peer, data []byte) bool {
 	size := int64(len(data))
 	if size > h.cfg.Relay.MaxFrameBytes {
 		h.sendErrorAndClose(sender.Conn, errs.FrameTooLarge)
 		return false
 	}
 
-	other := h.findOtherPeer(rm, sender.Slot)
+	other := h.rooms.OtherPeer(roomID, sender.Slot)
 	if other == nil {
 		return true
 	}
@@ -242,15 +246,11 @@ func (h *Handler) forwardBinary(ctx context.Context, rm *room.Room, sender *room
 		return true
 	}
 
-	rm.Mu.Lock()
-	if h.cfg.Relay.RoomQuotaBytes > 0 && rm.RelayBytes+size > h.cfg.Relay.RoomQuotaBytes {
-		rm.Mu.Unlock()
+	rateLimiter, ok := h.roomQuota.Consume(roomID, size)
+	if !ok {
 		h.sendEnvelope(sender.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrQuotaExceeded})
 		return true
 	}
-	rm.RelayBytes += size
-	rateLimiter := rm.RelayRate
-	rm.Mu.Unlock()
 
 	if rateLimiter != nil {
 		if err := rateLimiter.WaitN(ctx, len(data)); err != nil {
@@ -292,17 +292,6 @@ func (h *Handler) startPingLoop(ctx context.Context, roomID string, peer *room.P
 			}
 		}
 	}()
-}
-
-func (h *Handler) findOtherPeer(rm *room.Room, selfSlot string) *room.Peer {
-	rm.Mu.RLock()
-	defer rm.Mu.RUnlock()
-	for slot, p := range rm.Peers {
-		if slot != selfSlot {
-			return p
-		}
-	}
-	return nil
 }
 
 func (h *Handler) sendEnvelope(conn room.PeerConn, env room.Envelope) {

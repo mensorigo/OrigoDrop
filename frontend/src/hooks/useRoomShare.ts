@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { copyToClipboard } from "@/lib/clipboard";
 
+const COPY_FEEDBACK_MS = 2000;
+
 export type CopyTarget = "link" | "code" | null;
 
 export interface RoomShareState {
@@ -20,7 +22,7 @@ export function useRoomShare(secretCode: string, disabled: boolean): RoomShareSt
   const { t } = useTranslation();
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [copiedTarget, setCopiedTarget] = useState<CopyTarget>(null);
-  const copyTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const shareUrl = `${window.location.origin}/#${secretCode}`;
   const canNativeShare = typeof navigator.share === "function";
@@ -45,7 +47,7 @@ export function useRoomShare(secretCode: string, disabled: boolean): RoomShareSt
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
+        clearTimeout(copyTimerRef.current);
       }
     };
   }, []);
@@ -61,12 +63,12 @@ export function useRoomShare(secretCode: string, disabled: boolean): RoomShareSt
       toast.success(t(labelKey));
       setCopiedTarget(target);
       if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
+        clearTimeout(copyTimerRef.current);
       }
-      copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = setTimeout(() => {
         copyTimerRef.current = null;
         setCopiedTarget(null);
-      }, 2000);
+      }, COPY_FEEDBACK_MS);
     },
     [disabled, t],
   );

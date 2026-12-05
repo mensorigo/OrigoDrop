@@ -35,13 +35,11 @@ type Room struct {
 	VerifyReady   map[string]bool
 	WasReady      bool
 	MACFailures   int
-	RelayBytes    int64
-	RelayRate     *rate.Limiter
 	Mu            sync.RWMutex
 }
 
 type JoinResult struct {
-	Room      *Room
+	RoomID    string
 	Peer      *Peer
 	PeerCount int
 	Restored  bool
@@ -63,6 +61,7 @@ type Envelope struct {
 	Restored    bool      `json:"restored,omitempty"`
 	GraceMs     int64     `json:"graceMs,omitempty"`
 	Pub         string    `json:"pub,omitempty"`
+	Proto       int       `json:"proto,omitempty"`
 	MAC         string    `json:"mac,omitempty"`
 	Frame       string    `json:"frame,omitempty"`
 	Code        errs.Code `json:"code,omitempty"`

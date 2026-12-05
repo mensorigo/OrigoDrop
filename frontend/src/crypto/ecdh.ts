@@ -1,6 +1,6 @@
 import { AppError } from "@/errors/appError";
 import { hkdfExpand } from "@/crypto/derive";
-import type { CryptoRole } from "@/types/protocol";
+import { PROTOCOL_VERSION, type CryptoRole } from "@/types/protocol";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -83,11 +83,11 @@ export async function deriveSessionKeys(
   const ikm = concatBytes(sharedSecret, psk);
   const transcript = concatBytes(pubA, pubB);
 
-  const rawKeyA2B = await hkdfExpand(ikm, transcript, "origodrop-a2b-v1", 32);
-  const rawKeyB2A = await hkdfExpand(ikm, transcript, "origodrop-b2a-v1", 32);
-  const rawMacKey = await hkdfExpand(ikm, transcript, "origodrop-mac-v1", 32);
-  const sessionId = await hkdfExpand(ikm, transcript, "origodrop-sid-v1", 16);
-  const sasBytes = await hkdfExpand(ikm, transcript, "origodrop-sas-v1", 4);
+  const rawKeyA2B = await hkdfExpand(ikm, transcript, `origodrop-a2b-v${PROTOCOL_VERSION}`, 32);
+  const rawKeyB2A = await hkdfExpand(ikm, transcript, `origodrop-b2a-v${PROTOCOL_VERSION}`, 32);
+  const rawMacKey = await hkdfExpand(ikm, transcript, `origodrop-mac-v${PROTOCOL_VERSION}`, 32);
+  const sessionId = await hkdfExpand(ikm, transcript, `origodrop-sid-v${PROTOCOL_VERSION}`, 16);
+  const sasBytes = await hkdfExpand(ikm, transcript, `origodrop-sas-v${PROTOCOL_VERSION}`, 4);
 
   const sasNum =
     new DataView(sasBytes.buffer, sasBytes.byteOffset, 4).getUint32(0, false) % 1000000;
@@ -121,13 +121,15 @@ export async function deriveSessionKeys(
   return { role, sendKey, recvKey, macKey, sessionId, sasCode, pubA, pubB };
 }
 
+const PROTO_DOMAIN_BYTES = TEXT_ENCODER.encode(`origodrop-proto-v${PROTOCOL_VERSION}`);
+
 export async function computeKeyConfirmMAC(
   macKey: CryptoKey,
   role: CryptoRole,
   pubA: Uint8Array,
   pubB: Uint8Array,
 ): Promise<Uint8Array> {
-  const payload = concatBytes(TEXT_ENCODER.encode(role), pubA, pubB);
+  const payload = concatBytes(PROTO_DOMAIN_BYTES, TEXT_ENCODER.encode(role), pubA, pubB);
   const sig = await crypto.subtle.sign("HMAC", macKey, payload as Uint8Array<ArrayBuffer>);
   return new Uint8Array(sig);
 }
@@ -139,7 +141,7 @@ export async function verifyPeerKeyConfirmMAC(
   pubB: Uint8Array,
   peerMAC: Uint8Array,
 ): Promise<boolean> {
-  const payload = concatBytes(TEXT_ENCODER.encode(expectedPeerRole), pubA, pubB);
+  const payload = concatBytes(PROTO_DOMAIN_BYTES, TEXT_ENCODER.encode(expectedPeerRole), pubA, pubB);
   return crypto.subtle.verify(
     "HMAC",
     macKey,

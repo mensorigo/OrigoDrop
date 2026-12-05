@@ -44,7 +44,7 @@ func main() {
 	limiter.StartGC(bgCtx, cfg.RateLimit.CleanupInterval)
 
 	reconnectSvc := reconnect.NewService(cfg.Room.ReconnectEnabled, cfg.Room.GracePeriod)
-	roomMgr := room.NewManagerWithReconnect(cfg.Room, cfg.Relay, log, reconnectSvc)
+	roomMgr := room.NewManagerWithReconnect(cfg.Room, cfg.Relay.RoomMaxFramesSec, log, reconnectSvc)
 	roomMgr.StartGC(bgCtx, 5*time.Second)
 
 	statStore, err := stats.NewStoreWithFile(cfg.Server.StatsFile)

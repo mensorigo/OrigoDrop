@@ -10,12 +10,12 @@ import (
 )
 
 const (
-	MaxNotices     = 3
-	DefaultTTL     = 24 * time.Hour
-	MinTTL         = 1 * time.Minute
-	MaxTTL         = 30 * 24 * time.Hour
-	MaxTitleRunes  = 80
-	MaxBodyRunes   = 400
+	MaxNotices    = 3
+	DefaultTTL    = 24 * time.Hour
+	MinTTL        = 1 * time.Minute
+	MaxTTL        = 30 * 24 * time.Hour
+	MaxTitleRunes = 80
+	MaxBodyRunes  = 400
 )
 
 type Notice struct {

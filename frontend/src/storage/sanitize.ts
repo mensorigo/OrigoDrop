@@ -1,11 +1,8 @@
-const RASTER_IMAGE_MIMES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-  "image/bmp",
-]);
+import { isAllowedRasterMime } from "@/lib/media";
+
+export { isAllowedRasterMime };
+
+const DOWNLOAD_URL_REVOKE_MS = 15_000;
 
 export interface RawImageUrls {
   previewUrl: string;
@@ -25,10 +22,6 @@ export function sanitizeFilename(raw: string): string {
     return "file.bin";
   }
   return stripped.slice(0, 180);
-}
-
-export function isAllowedRasterMime(mime: string): boolean {
-  return RASTER_IMAGE_MIMES.has(mime.toLowerCase());
 }
 
 export async function createRawImageUrls(
@@ -70,5 +63,5 @@ export function triggerOctetStreamDownload(chunks: Uint8Array[], filename: strin
   document.body.removeChild(link);
   setTimeout(() => {
     URL.revokeObjectURL(url);
-  }, 15000);
+  }, DOWNLOAD_URL_REVOKE_MS);
 }
