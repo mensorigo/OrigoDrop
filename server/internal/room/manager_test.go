@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"livedrop/server/internal/config"
-	"livedrop/server/internal/errs"
-	"livedrop/server/internal/logger"
+	"origodrop/server/internal/config"
+	"origodrop/server/internal/errs"
+	"origodrop/server/internal/logger"
 )
 
 type mockConn struct {

@@ -13,7 +13,7 @@ import { FileTransferEngine, type SaveResultNotice } from "@/transfer/fileTransf
 import { RoomSession } from "@/transport/roomSession";
 import type { ChatItem, EntryMode, RoomState, TransportState } from "@/types/protocol";
 
-export interface UseLiveDropResult {
+export interface UseOrigoDropResult {
   roomState: RoomState;
   entryMode: EntryMode;
   transportState: TransportState;
@@ -39,7 +39,7 @@ export interface UseLiveDropResult {
   getTransferMemoryBytes: () => number;
 }
 
-export function useLiveDrop(): UseLiveDropResult {
+export function useOrigoDrop(): UseOrigoDropResult {
   const [roomState, setRoomState] = useState<RoomState>("idle");
   const [entryMode, setEntryMode] = useState<EntryMode>("creator");
   const [transportState, setTransportState] = useState<TransportState>("disconnected");

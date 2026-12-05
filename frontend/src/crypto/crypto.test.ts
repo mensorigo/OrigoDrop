@@ -13,6 +13,7 @@ import {
   verifyPeerKeyConfirmMAC,
 } from "@/crypto/ecdh";
 import { SessionCipher, ZERO_FILE_ID } from "@/crypto/cipher";
+import { EcdhHandshake } from "@/crypto/ecdhHandshake";
 import { FrameType } from "@/types/protocol";
 
 describe("Secret encoding invariants", () => {
@@ -93,5 +94,50 @@ describe("SessionCipher Nonce, AAD, and Sliding Replay Window", () => {
     const tampered = f1.slice();
     tampered[9] = 1;
     await expect(cipherB.decryptFrame(tampered)).rejects.toThrow("ERR_CRYPTO_FAILED");
+  });
+});
+
+describe("EcdhHandshake replay protection", () => {
+  it("ignores replayed ecdh_pub to prevent AES-GCM nonce reuse and replay window reset", async () => {
+    const psk = new Uint8Array(32).fill(11);
+    const alice = new EcdhHandshake(psk);
+    const bob = new EcdhHandshake(psk);
+
+    let alicePub = "";
+    let bobPub = "";
+    await alice.begin((p) => {
+      alicePub = p;
+    });
+    await bob.begin((p) => {
+      bobPub = p;
+    });
+
+    const aAccepted = await alice.acceptPeerPub(bobPub);
+    const bAccepted = await bob.acceptPeerPub(alicePub);
+    expect(aAccepted).not.toBeNull();
+    expect(bAccepted).not.toBeNull();
+
+    const aConfirm = await alice.confirmPeerMac(bAccepted!.macBase64);
+    const bConfirm = await bob.confirmPeerMac(aAccepted!.macBase64);
+    expect(aConfirm.ok).toBe(true);
+    expect(bConfirm.ok).toBe(true);
+
+    const cipherA = alice.getCipher()!;
+    const cipherB = bob.getCipher()!;
+
+    const payload = new Uint8Array([42, 43, 44]);
+    const frame0 = await cipherA.encryptFrame(FrameType.Text, 0, 0, ZERO_FILE_ID, payload);
+    expect((await cipherB.decryptFrame(frame0)).plaintext).toEqual(payload);
+
+    const replayA = await alice.acceptPeerPub(bobPub);
+    const replayB = await bob.acceptPeerPub(alicePub);
+    expect(replayA).toBeNull();
+    expect(replayB).toBeNull();
+    expect(alice.getCipher()).toBe(cipherA);
+    expect(bob.getCipher()).toBe(cipherB);
+
+    const frame1 = await alice.getCipher()!.encryptFrame(FrameType.Text, 0, 1, ZERO_FILE_ID, payload);
+    expect(frame1).not.toEqual(frame0);
+    await expect(bob.getCipher()!.decryptFrame(frame0)).rejects.toThrow("ERR_REPLAY_DETECTED");
   });
 });

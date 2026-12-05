@@ -9,10 +9,10 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"livedrop/server/internal/config"
-	"livedrop/server/internal/errs"
-	"livedrop/server/internal/logger"
-	"livedrop/server/internal/reconnect"
+	"origodrop/server/internal/config"
+	"origodrop/server/internal/errs"
+	"origodrop/server/internal/logger"
+	"origodrop/server/internal/reconnect"
 )
 
 type Manager struct {
@@ -170,7 +170,7 @@ func (m *Manager) withRoomWrite(roomID string, fn func(r *Room, now time.Time)) 
 	fn(r, now)
 }
 
-func (m *Manager) withRoomReadMap(roomID string, fn func(r *Room, now time.Time)) {
+func (m *Manager) withRoomLock(roomID string, fn func(r *Room, now time.Time)) {
 	now := time.Now()
 	m.mu.RLock()
 	r, ok := m.rooms[roomID]
@@ -288,7 +288,7 @@ func (m *Manager) KickAndReset(roomID, actorSlot string) (other *Peer) {
 }
 
 func (m *Manager) MarkVerifyReady(roomID, slot, peerID string) (peers []*Peer) {
-	m.withRoomReadMap(roomID, func(r *Room, _ time.Time) {
+	m.withRoomLock(roomID, func(r *Room, _ time.Time) {
 		if !hasMatchingPeer(r, slot, peerID) {
 			return
 		}
@@ -312,7 +312,7 @@ func (m *Manager) MarkVerifyReady(roomID, slot, peerID string) (peers []*Peer) {
 }
 
 func (m *Manager) TouchPong(roomID, slot, peerID string) {
-	m.withRoomReadMap(roomID, func(r *Room, now time.Time) {
+	m.withRoomLock(roomID, func(r *Room, now time.Time) {
 		if p, exists := r.Peers[slot]; exists && p.ID == peerID {
 			p.LastPong = now
 		}

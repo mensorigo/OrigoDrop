@@ -295,7 +295,6 @@ export class FileReceiver {
     try {
       await this.deps.sendControlFrame(FrameType.FileAccept, fileIdBytes, {
         fileId: meta.fileId,
-        resumeOffset: 0,
       } satisfies FileAcceptPayload);
     } catch (err) {
       await this.cleanupRecv(meta.fileId, true);

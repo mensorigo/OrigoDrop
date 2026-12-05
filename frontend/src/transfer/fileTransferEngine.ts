@@ -243,7 +243,7 @@ export class FileTransferEngine {
       }
       case FrameType.FileAccept: {
         const accept = JSON.parse(TEXT_DECODER.decode(plaintext)) as FileAcceptPayload;
-        void this.pumpFileChunks(accept.fileId, accept.resumeOffset);
+        void this.pumpFileChunks(accept.fileId);
         break;
       }
       case FrameType.FileChunk:
@@ -309,7 +309,7 @@ export class FileTransferEngine {
     });
   }
 
-  private async pumpFileChunks(fileIdHex: string, resumeOffset: number): Promise<void> {
+  private async pumpFileChunks(fileIdHex: string): Promise<void> {
     const entry = this.activeSendFiles.get(fileIdHex);
     const cipher = this.deps.getCipher();
     const pinnedCh = this.deps.getChannel();
@@ -320,8 +320,8 @@ export class FileTransferEngine {
       await this.deps.acquireWakeLock();
     }
     const chunkSize = pinnedCh.maxChunkBytes();
-    let offset = resumeOffset;
-    let seq = Math.floor(resumeOffset / chunkSize);
+    let offset = 0;
+    let seq = 0;
     let lastProgress = 0;
 
     this.deps.onFileItemUpdate(fileIdHex, { progress: 0, status: "transferring" });
@@ -373,7 +373,6 @@ export class FileTransferEngine {
         {
           fileId: fileIdHex,
           totalBytes: entry.file.size,
-          sha256: "",
         } satisfies FileCompletePayload,
         pinnedCh,
       );

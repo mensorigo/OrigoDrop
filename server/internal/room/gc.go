@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"livedrop/server/internal/logger"
+	"origodrop/server/internal/logger"
 )
 
 func (m *Manager) GC(now time.Time) {

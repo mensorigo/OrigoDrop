@@ -89,7 +89,7 @@ docker compose up -d --build
 | `TRUSTED_PROXIES` | 可信反向代理网段（CIDR，逗号分隔） | `127.0.0.1/32,::1/128` |
 | `ENABLE_RELAY` | 是否开启直连受阻时的 WSS 加密中继 | `true` |
 | `ADMIN_TOKEN` | 启用远程公告接口 `POST/DELETE /api/admin/notices` 的 Bearer 密钥（为空或少于 16 位则关闭） | 空 |
-| `VITE_APP_VERSION` | 前端构建时页脚显示版本号 | `v1.2.2` |
+| `VITE_APP_VERSION` | 前端构建时页脚显示版本号 | `v1.2.3` |
 
 > 生产环境请启用 HTTPS / WSS（WebCrypto 与 WebRTC 依赖安全上下文），并在反向代理中开启 WebSocket 转发。后端零断连升级可配合 `GET /healthz`（排空期间返回 `503`）与 Caddy/Nginx 蓝绿上游实现。常用部署模板见 [`.env.example`](.env.example)，GitHub Actions 单二进制自动部署见 [`docs/DEPLOY.md`](docs/DEPLOY.md)，更多参数见 [`server/internal/config/config.go`](server/internal/config/config.go)。
 
@@ -98,9 +98,10 @@ docker compose up -d --build
 ## 安全与免责
 
 - **安全模型**：
-  - 加密密钥仅保留在用户本机与 URL `#` 片段中，服务端无法获取明文内容或房间密钥。
-  - 应用本身无数据库，客户端 IP 仅用于内存限流不落盘（反向代理或托管平台的基础设施访问日志视部署方配置而定）。
-  - 所有房间与会话状态均纯内存运行，关闭或断连后即刻清空且不可恢复。
+  - 加密密钥仅保留在用户本机与 URL `#` 片段中，服务端无法获取载荷明文或会话密钥。
+  - **服务端可见元数据边界**：为完成路由、限流与配额保护，服务端可见派生后的 `roomId`、客户端 IP（IPv4 完整地址或 IPv6 `/64` 前缀，仅驻留内存）、明文信令事件类型与时间戳（如 `ecdh_pub`、`key_confirm`、`joined`），以及中继路径上的密文帧大小与时序。零留存不等于匿名网络。
+  - **房间生命周期**：主动退出、刷新或关闭标签页会立即销毁房间并将 `roomId` 拉黑 6 小时防重入；若因网络波动意外断连，默认提供 20 秒重连宽限期（自动重连并重新 ECDH 握手），可通过 `ENABLE_RECONNECT=false` 关闭以回归严格即断即毁。
+  - 应用本身无数据库，不落盘任何传输内容或客户端 IP（反向代理或托管平台的基础设施访问日志视部署方配置而定）。
 - **传输限制说明**：WebRTC P2P 直连不经过服务端，无中继流量配额限制；仅在网络受阻回退至加密 WSS 中继时，受部署方配置的带宽与容量保护策略约束（自部署可在 [`server/internal/config/config.go`](server/internal/config/config.go) 中查看并覆盖相关环境变量）。
 - **免责声明**：本工具仅提供技术中立的端到端加密传输通道，严禁传输违法、侵权或恶意文件，内容责任由使用者自负；WebRTC 直连可能向通信对端暴露 IP 地址。
 - **漏洞反馈**：如发现安全问题，请通过私密渠道报告，详见 [SECURITY.md](SECURITY.md)。

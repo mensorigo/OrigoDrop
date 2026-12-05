@@ -55,8 +55,8 @@ export async function deriveIdentity(secretBytes: Uint8Array): Promise<DerivedId
     throw new AppError("ERR_INSECURE_CONTEXT", false);
   }
   const emptySalt = new Uint8Array(0);
-  const roomBytes = await hkdfExpand(secretBytes, emptySalt, "livedrop-room-id-v1", 16);
-  const psk = await hkdfExpand(secretBytes, emptySalt, "livedrop-psk-v1", 32);
+  const roomBytes = await hkdfExpand(secretBytes, emptySalt, "origodrop-room-id-v1", 16);
+  const psk = await hkdfExpand(secretBytes, emptySalt, "origodrop-psk-v1", 32);
 
   return {
     secretBytes,

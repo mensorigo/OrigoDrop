@@ -48,7 +48,7 @@ export class WebRTCChannel implements TransportChannel {
     };
 
     if (this.isInitiator) {
-      const channel = this.pc.createDataChannel("livedrop", { ordered: true });
+      const channel = this.pc.createDataChannel("origodrop", { ordered: true });
       this.attachDataChannel(channel);
     } else {
       this.pc.ondatachannel = (event) => {

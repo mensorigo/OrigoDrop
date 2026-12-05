@@ -53,10 +53,10 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (!url.pathname.startsWith("/__livedrop_dl/")) {
+  if (!url.pathname.startsWith("/__origodrop_dl/")) {
     return;
   }
-  const id = url.pathname.replace("/__livedrop_dl/", "");
+  const id = url.pathname.replace("/__origodrop_dl/", "");
   const entry = activeStreams.get(id);
   if (!entry) {
     event.respondWith(new Response("Not Found", { status: 404 }));

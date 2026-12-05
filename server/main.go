@@ -10,15 +10,15 @@ import (
 	"syscall"
 	"time"
 
-	"livedrop/server/internal/config"
-	"livedrop/server/internal/handler"
-	"livedrop/server/internal/logger"
-	"livedrop/server/internal/middleware"
-	"livedrop/server/internal/notice"
-	"livedrop/server/internal/reconnect"
-	"livedrop/server/internal/room"
-	"livedrop/server/internal/stats"
-	"livedrop/server/internal/ws"
+	"origodrop/server/internal/config"
+	"origodrop/server/internal/handler"
+	"origodrop/server/internal/logger"
+	"origodrop/server/internal/middleware"
+	"origodrop/server/internal/notice"
+	"origodrop/server/internal/reconnect"
+	"origodrop/server/internal/room"
+	"origodrop/server/internal/stats"
+	"origodrop/server/internal/ws"
 )
 
 func main() {
@@ -26,6 +26,9 @@ func main() {
 	log := logger.New(cfg.Log)
 	if cfg.Relay.Enabled && cfg.Relay.MaxFrameBytes < 300*1024 {
 		log.Warn("RELAY_MAX_FRAME_BYTES is below default client relay chunk + overhead", "maxFrameBytes", cfg.Relay.MaxFrameBytes)
+	}
+	if len(cfg.Server.AllowedOrigins) == 0 {
+		log.Warn("ALLOWED_ORIGINS is empty; falling back to Host header comparison (set ALLOWED_ORIGINS explicitly in production)")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

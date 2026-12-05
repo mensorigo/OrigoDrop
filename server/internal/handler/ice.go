@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"livedrop/server/internal/errs"
+	"origodrop/server/internal/errs"
 )
 
 type ICEServer struct {

@@ -37,10 +37,16 @@ export class EcdhHandshake {
     }
   }
 
-  async acceptPeerPub(pubBase64: string): Promise<{ macBase64: string; sasCode: string }> {
+  async acceptPeerPub(pubBase64: string): Promise<{ macBase64: string; sasCode: string } | null> {
+    if (this.macConfirmed || this.pendingKeys !== null) {
+      return null;
+    }
     const kp = await this.getOrInitPair();
     const peerPub = decodeBase64(pubBase64);
     const keys = await deriveSessionKeys(kp.keyPair.privateKey, kp.rawPub, peerPub, this.psk);
+    if (this.macConfirmed || this.pendingKeys !== null) {
+      return null;
+    }
     this.pendingKeys = keys;
     this.cipher = new SessionCipher(keys.sendKey, keys.recvKey, keys.sessionId);
     const mac = await computeKeyConfirmMAC(keys.macKey, keys.role, keys.pubA, keys.pubB);

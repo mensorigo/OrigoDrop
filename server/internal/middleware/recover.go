@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"livedrop/server/internal/errs"
+	"origodrop/server/internal/errs"
 )
 
 func Recover(log *slog.Logger) func(http.Handler) http.Handler {

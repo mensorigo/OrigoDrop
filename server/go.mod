@@ -1,4 +1,4 @@
-module livedrop/server
+module origodrop/server
 
 go 1.24
 

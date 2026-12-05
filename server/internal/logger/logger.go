@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"livedrop/server/internal/config"
+	"origodrop/server/internal/config"
 )
 
 func New(cfg config.LogConfig) *slog.Logger {

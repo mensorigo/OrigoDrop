@@ -4,6 +4,7 @@ const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv|mkv)$/i;
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
 const MAX_THUMB_DIM = 360;
 const MAX_THUMB_DATA_URL_LEN = 48_000;
+const MAX_IMAGE_THUMB_SOURCE_BYTES = 50 * 1024 * 1024;
 const EXTRACT_TIMEOUT_MS = 4000;
 
 export type MediaPreviewKind = "image" | "video";
@@ -56,7 +57,11 @@ function encodeCanvasThumbnail(
 }
 
 async function extractImageThumbnail(file: File): Promise<MediaThumbnailResult | null> {
-  if (typeof document === "undefined" || typeof createImageBitmap !== "function") {
+  if (
+    file.size > MAX_IMAGE_THUMB_SOURCE_BYTES ||
+    typeof document === "undefined" ||
+    typeof createImageBitmap !== "function"
+  ) {
     return null;
   }
   let bitmap: ImageBitmap | null = null;

@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"livedrop/server/internal/errs"
+	"origodrop/server/internal/errs"
 )
 
 type PeerConn interface {

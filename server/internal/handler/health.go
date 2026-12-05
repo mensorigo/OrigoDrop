@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"sync/atomic"
 
-	"livedrop/server/internal/errs"
-	"livedrop/server/internal/room"
+	"origodrop/server/internal/errs"
+	"origodrop/server/internal/room"
 )
 
 type HealthResponse struct {

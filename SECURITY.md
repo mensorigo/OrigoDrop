@@ -6,8 +6,8 @@ Security fixes are provided for the latest release line:
 
 | Version | Supported |
 | --- | --- |
-| `v1.1.x` | Yes |
-| `< v1.1` | No |
+| `v1.2.x` | Yes |
+| `< v1.2` | No |
 
 ## Reporting a Vulnerability
 

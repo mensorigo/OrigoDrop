@@ -17,25 +17,25 @@ class Logger {
 
   debug(event: string, data?: Record<string, unknown>): void {
     if (this.threshold <= LEVEL_WEIGHT.debug) {
-      console.debug("[LiveDrop]", event, data ?? "");
+      console.debug("[OrigoDrop]", event, data ?? "");
     }
   }
 
   info(event: string, data?: Record<string, unknown>): void {
     if (this.threshold <= LEVEL_WEIGHT.info) {
-      console.info("[LiveDrop]", event, data ?? "");
+      console.info("[OrigoDrop]", event, data ?? "");
     }
   }
 
   warn(event: string, data?: Record<string, unknown>): void {
     if (this.threshold <= LEVEL_WEIGHT.warn) {
-      console.warn("[LiveDrop]", event, data ?? "");
+      console.warn("[OrigoDrop]", event, data ?? "");
     }
   }
 
   error(event: string, data?: Record<string, unknown>): void {
     if (this.threshold <= LEVEL_WEIGHT.error) {
-      console.error("[LiveDrop]", event, data ?? "");
+      console.error("[OrigoDrop]", event, data ?? "");
     }
   }
 }

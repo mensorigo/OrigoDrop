@@ -20,8 +20,8 @@ frontend/.vite/
 *.tsbuildinfo
 
 # Backend (Go binaries & build artifacts)
-server/livedrop.exe
-server/livedrop
+server/origodrop.exe
+server/origodrop
 *.exe
 *.test
 *.out

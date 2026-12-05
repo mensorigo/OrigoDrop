@@ -94,7 +94,7 @@ export function ThemeToggle({ darkMode, onChange }: ThemeToggleProps) {
       try {
         transition = vtDoc.startViewTransition(() => {
           root.classList.toggle("dark", next);
-          localStorage.setItem("livedrop_theme", next ? "dark" : "light");
+          localStorage.setItem("origodrop_theme", next ? "dark" : "light");
           flushSync(() => {
             onChange(next);
           });

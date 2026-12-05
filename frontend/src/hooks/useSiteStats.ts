@@ -7,7 +7,7 @@ export interface SiteStats {
   activeRooms: number;
 }
 
-const STATS_UPDATED_EVENT = "livedrop:stats-updated";
+const STATS_UPDATED_EVENT = "origodrop:stats-updated";
 let visitReported = false;
 
 function parseStatsPayload(raw: unknown): SiteStats | null {

@@ -13,7 +13,7 @@ import { appConfig } from "@/config/app.config";
 import { installGlobalErrorHandlers, normalizeError } from "@/errors/appError";
 import { logger } from "@/logger/logger";
 import { AnnouncementHost } from "@/features/announcements";
-import { useLiveDrop } from "@/hooks/useLiveDrop";
+import { useOrigoDrop } from "@/hooks/useOrigoDrop";
 import { useRoomFlow } from "@/hooks/useRoomFlow";
 import { useSiteStats } from "@/hooks/useSiteStats";
 import { AboutView } from "@/views/AboutView";
@@ -51,7 +51,7 @@ export function App() {
     deleteMessage,
     markMessagesRead,
     getTransferMemoryBytes,
-  } = useLiveDrop();
+  } = useOrigoDrop();
 
   const { flowView, verificationPhase, notifyExitComplete } = useRoomFlow({
     hasIdentity: Boolean(identity),
@@ -68,7 +68,7 @@ export function App() {
   const siteStats = useSiteStats(subView === "none" && !identity);
   const [pendingExternalUrl, setPendingExternalUrl] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
-    const saved = localStorage.getItem("livedrop_theme");
+    const saved = localStorage.getItem("origodrop_theme");
     if (saved === "dark") return true;
     if (saved === "light") return false;
     return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
@@ -85,7 +85,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
-    localStorage.setItem("livedrop_theme", darkMode ? "dark" : "light");
+    localStorage.setItem("origodrop_theme", darkMode ? "dark" : "light");
   }, [darkMode]);
 
   useEffect(() => {

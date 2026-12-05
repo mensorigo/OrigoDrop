@@ -241,11 +241,19 @@ export class RoomSession {
 
   private async handlePeerPub(pubBase64: string): Promise<void> {
     if (!this.handshake) return;
+    if (
+      this.roomState !== "joining" &&
+      this.roomState !== "waiting_peer" &&
+      this.roomState !== "negotiating_key"
+    ) {
+      return;
+    }
     this.wasPairedSession = true;
     await this.beginHandshake();
-    const { macBase64, sasCode } = await this.handshake.acceptPeerPub(pubBase64);
-    this.callbacks.onSasCodeChange(sasCode);
-    this.signalClient.sendEnvelope({ v: 1, type: "key_confirm", mac: macBase64 });
+    const accepted = await this.handshake.acceptPeerPub(pubBase64);
+    if (!accepted) return;
+    this.callbacks.onSasCodeChange(accepted.sasCode);
+    this.signalClient.sendEnvelope({ v: 1, type: "key_confirm", mac: accepted.macBase64 });
   }
 
   private async handleKeyConfirm(macBase64: string): Promise<void> {

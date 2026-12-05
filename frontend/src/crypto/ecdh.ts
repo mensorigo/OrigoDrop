@@ -83,11 +83,11 @@ export async function deriveSessionKeys(
   const ikm = concatBytes(sharedSecret, psk);
   const transcript = concatBytes(pubA, pubB);
 
-  const rawKeyA2B = await hkdfExpand(ikm, transcript, "livedrop-a2b-v1", 32);
-  const rawKeyB2A = await hkdfExpand(ikm, transcript, "livedrop-b2a-v1", 32);
-  const rawMacKey = await hkdfExpand(ikm, transcript, "livedrop-mac-v1", 32);
-  const sessionId = await hkdfExpand(ikm, transcript, "livedrop-sid-v1", 16);
-  const sasBytes = await hkdfExpand(ikm, transcript, "livedrop-sas-v1", 4);
+  const rawKeyA2B = await hkdfExpand(ikm, transcript, "origodrop-a2b-v1", 32);
+  const rawKeyB2A = await hkdfExpand(ikm, transcript, "origodrop-b2a-v1", 32);
+  const rawMacKey = await hkdfExpand(ikm, transcript, "origodrop-mac-v1", 32);
+  const sessionId = await hkdfExpand(ikm, transcript, "origodrop-sid-v1", 16);
+  const sasBytes = await hkdfExpand(ikm, transcript, "origodrop-sas-v1", 4);
 
   const sasNum =
     new DataView(sasBytes.buffer, sasBytes.byteOffset, 4).getUint32(0, false) % 1000000;

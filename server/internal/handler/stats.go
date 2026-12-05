@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"livedrop/server/internal/errs"
-	"livedrop/server/internal/room"
-	"livedrop/server/internal/stats"
+	"origodrop/server/internal/errs"
+	"origodrop/server/internal/room"
+	"origodrop/server/internal/stats"
 )
 
 type StatsResponse struct {

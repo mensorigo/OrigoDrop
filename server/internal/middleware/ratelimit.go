@@ -8,8 +8,8 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"livedrop/server/internal/config"
-	"livedrop/server/internal/errs"
+	"origodrop/server/internal/config"
+	"origodrop/server/internal/errs"
 )
 
 type limiterEntry struct {

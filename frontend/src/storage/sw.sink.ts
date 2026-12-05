@@ -44,7 +44,7 @@ export class ServiceWorkerSink implements FileSink {
 
     const iframe = document.createElement("iframe");
     iframe.style.display = "none";
-    iframe.src = `/__livedrop_dl/${id}`;
+    iframe.src = `/__origodrop_dl/${id}`;
     document.body.appendChild(iframe);
     setTimeout(() => {
       iframe.remove();

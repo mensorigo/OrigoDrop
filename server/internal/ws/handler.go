@@ -13,11 +13,11 @@ import (
 
 	"github.com/coder/websocket"
 
-	"livedrop/server/internal/config"
-	"livedrop/server/internal/errs"
-	"livedrop/server/internal/logger"
-	"livedrop/server/internal/middleware"
-	"livedrop/server/internal/room"
+	"origodrop/server/internal/config"
+	"origodrop/server/internal/errs"
+	"origodrop/server/internal/logger"
+	"origodrop/server/internal/middleware"
+	"origodrop/server/internal/room"
 )
 
 type wsConnWrapper struct {
