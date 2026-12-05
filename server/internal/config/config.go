@@ -8,11 +8,20 @@ import (
 	"time"
 )
 
+type TURNConfig struct {
+	URLs     []string
+	Secret   string
+	TTL      time.Duration
+	Username string
+	Password string
+}
+
 type Config struct {
 	Server    ServerConfig
 	Log       LogConfig
 	Room      RoomConfig
 	Relay     RelayConfig
+	TURN      TURNConfig
 	RateLimit RateLimitConfig
 }
 
@@ -69,14 +78,19 @@ type RateLimitConfig struct {
 func Load() Config {
 	return Config{
 		Server: ServerConfig{
-			Addr:            envString("SERVER_ADDR", ":8080"),
-			StaticDir:       envString("STATIC_DIR", ""),
-			StatsFile:       envString("STATS_FILE", "data/stats.json"),
-			NoticesFile:     envString("NOTICES_FILE", "data/notices.json"),
-			AdminToken:      envString("ADMIN_TOKEN", ""),
-			AllowedOrigins:  envCSV("ALLOWED_ORIGINS", nil),
-			TrustedProxies:  parsePrefixes(envCSV("TRUSTED_PROXIES", []string{"127.0.0.1/32", "::1/128"})),
-			STUNServers:     envCSV("STUN_SERVERS", []string{"stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"}),
+			Addr:           envString("SERVER_ADDR", ":8080"),
+			StaticDir:      envString("STATIC_DIR", ""),
+			StatsFile:      envString("STATS_FILE", "data/stats.json"),
+			NoticesFile:    envString("NOTICES_FILE", "data/notices.json"),
+			AdminToken:     envString("ADMIN_TOKEN", ""),
+			AllowedOrigins: envCSV("ALLOWED_ORIGINS", nil),
+			TrustedProxies: parsePrefixes(envCSV("TRUSTED_PROXIES", []string{"127.0.0.1/32", "::1/128"})),
+			STUNServers: envCSV("STUN_SERVERS", []string{
+				"stun:stun.miwifi.com:3478",
+				"stun:stun.chat.bilibili.com:3478",
+				"stun:stun.cloudflare.com:3478",
+				"stun:stun.l.google.com:19302",
+			}),
 			DrainTimeout:    envDuration("DRAIN_TIMEOUT", 5*time.Minute),
 			ShutdownTimeout: envDuration("SHUTDOWN_TIMEOUT", 10*time.Second),
 			CSP: envString(
@@ -109,6 +123,13 @@ func Load() Config {
 			IPDailyBytes:     envInt64("RELAY_IP_DAILY_BYTES", 2*1024*1024*1024),
 			GlobalDailyBytes: envInt64("RELAY_GLOBAL_DAILY_BYTES", 50*1024*1024*1024),
 			WriteTimeout:     envDuration("RELAY_WRITE_TIMEOUT", 5*time.Second),
+		},
+		TURN: TURNConfig{
+			URLs:     envCSV("TURN_URLS", nil),
+			Secret:   envString("TURN_SECRET", ""),
+			TTL:      envDuration("TURN_TTL", 6*time.Hour),
+			Username: envString("TURN_USERNAME", ""),
+			Password: envString("TURN_PASSWORD", ""),
 		},
 		RateLimit: RateLimitConfig{
 			RequestsPerMinute: envFloat("RATE_LIMIT_RPM", 20),

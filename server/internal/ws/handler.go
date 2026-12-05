@@ -166,6 +166,10 @@ func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, 
 
 		if msgType == websocket.MessageBinary {
 			if !h.cfg.Relay.Enabled {
+				if !peer.MsgRate.Allow() {
+					h.sendErrorAndClose(peer.Conn, errs.RateLimited)
+					return
+				}
 				h.sendEnvelope(peer.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrRelayDisabled})
 				continue
 			}
@@ -237,6 +241,10 @@ func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room
 
 	other := h.rooms.OtherPeer(roomID, sender.Slot)
 	if other == nil {
+		if !sender.MsgRate.Allow() {
+			h.sendErrorAndClose(sender.Conn, errs.RateLimited)
+			return false
+		}
 		return true
 	}
 

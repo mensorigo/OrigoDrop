@@ -7,10 +7,16 @@ import (
 	"origodrop/server/internal/logger"
 )
 
-func (m *Manager) GC(now time.Time) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+type pendingClose struct {
+	conn   PeerConn
+	code   int
+	reason string
+}
 
+func (m *Manager) GC(now time.Time) {
+	var toClose []pendingClose
+
+	m.mu.Lock()
 	for k, exp := range m.blacklist {
 		if !now.Before(exp) {
 			delete(m.blacklist, k)
@@ -27,7 +33,7 @@ func (m *Manager) GC(now time.Time) {
 		timedOut := false
 		for slot, p := range r.Peers {
 			if now.Sub(p.LastPong) > m.cfg.HeartbeatTimeout {
-				_ = p.Conn.Close(4008, "heartbeat_timeout")
+				toClose = append(toClose, pendingClose{conn: p.Conn, code: 4008, reason: "heartbeat_timeout"})
 				delete(r.Peers, slot)
 				timedOut = true
 			}
@@ -55,11 +61,16 @@ func (m *Manager) GC(now time.Time) {
 				closeReason = "ERR_CONN_INTERRUPTED"
 			}
 			for _, p := range r.Peers {
-				_ = p.Conn.Close(closeCode, closeReason)
+				toClose = append(toClose, pendingClose{conn: p.Conn, code: closeCode, reason: closeReason})
 			}
 			m.destroyLocked(r, now)
 		}
 		r.Mu.Unlock()
+	}
+	m.mu.Unlock()
+
+	for _, item := range toClose {
+		_ = item.conn.Close(item.code, item.reason)
 	}
 }
 

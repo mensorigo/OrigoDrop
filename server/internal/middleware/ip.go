@@ -18,11 +18,6 @@ func NewClientIPExtractor(trustedProxies []netip.Prefix) *ClientIPExtractor {
 func (e *ClientIPExtractor) ExtractPrefix(r *http.Request) string {
 	remoteAddr := parseAddr(r.RemoteAddr)
 	if remoteAddr.IsValid() && e.isTrusted(remoteAddr) {
-		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
-			if addr := parseAddr(realIP); addr.IsValid() {
-				return NormalizePrefix(addr)
-			}
-		}
 		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 			parts := strings.Split(xff, ",")
 			for i := len(parts) - 1; i >= 0; i-- {
@@ -33,6 +28,10 @@ func (e *ClientIPExtractor) ExtractPrefix(r *http.Request) string {
 				if !e.isTrusted(addr) {
 					return NormalizePrefix(addr)
 				}
+			}
+		} else if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+			if addr := parseAddr(realIP); addr.IsValid() {
+				return NormalizePrefix(addr)
 			}
 		}
 	}

@@ -52,6 +52,16 @@ func main() {
 	readLimiter := middleware.NewIPRateLimiter(readLimiterCfg)
 	readLimiter.StartGC(bgCtx, readLimiterCfg.CleanupInterval)
 
+	iceLimiterCfg := cfg.RateLimit
+	iceLimiterCfg.RequestsPerMinute = 10
+	iceLimiterCfg.Burst = 5
+	iceLimiter := middleware.NewIPRateLimiter(iceLimiterCfg)
+	iceLimiter.StartGC(bgCtx, iceLimiterCfg.CleanupInterval)
+
+	for _, warn := range handler.ValidateICEConfig(cfg.Server.STUNServers, cfg.TURN) {
+		log.Warn(warn)
+	}
+
 	reconnectSvc := reconnect.NewService(cfg.Room.ReconnectEnabled, cfg.Room.GracePeriod)
 	roomMgr := room.NewManagerWithReconnect(cfg.Room, cfg.Relay.RoomMaxFramesSec, log, reconnectSvc)
 	roomMgr.StartGC(bgCtx, 5*time.Second)
@@ -73,8 +83,9 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", handler.Health(roomMgr, &draining))
 	mux.Handle("GET /ws/room/{roomId}", limiter.Middleware(extractor)(wsHandler))
-	mux.Handle("GET /api/ice-servers", readLimiter.Middleware(extractor)(handler.ICE(
+	mux.Handle("GET /api/ice-servers", iceLimiter.Middleware(extractor)(handler.ICE(
 		cfg.Server.STUNServers,
+		cfg.TURN,
 		cfg.Relay.Enabled,
 		reconnectSvc.Enabled(),
 		reconnectSvc.GracePeriod().Milliseconds(),

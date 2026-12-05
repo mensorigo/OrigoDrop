@@ -4,11 +4,16 @@ import { logger } from "@/logger/logger";
 import type { TransportChannel } from "@/transport/channel.interface";
 import type { EncSignalPayload } from "@/types/protocol";
 
+const ICE_RESTART_ANSWER_TIMEOUT_MS = 10_000;
+
 export interface WebRTCChannelCallbacks {
   onEncryptedSignal: (signal: EncSignalPayload) => Promise<void>;
   onBinaryFrame: (frame: Uint8Array) => void;
   onOpen: () => void;
   onClose: () => void;
+  onIceDisconnected?: () => void;
+  onIceFailed?: () => void;
+  onIceConnected?: () => void;
 }
 
 export class WebRTCChannel implements TransportChannel {
@@ -20,6 +25,7 @@ export class WebRTCChannel implements TransportChannel {
   private pendingCandidates: RTCIceCandidateInit[] = [];
   private remoteDescSet = false;
   private closed = false;
+  private restartRollbackTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     iceServers: RTCIceServer[],
@@ -34,6 +40,20 @@ export class WebRTCChannel implements TransportChannel {
           kind: "ice",
           candidate: event.candidate.toJSON(),
         });
+      }
+    };
+
+    this.pc.oniceconnectionstatechange = () => {
+      logger.debug("webrtc ice state", { state: this.pc.iceConnectionState });
+      if (this.pc.iceConnectionState === "disconnected") {
+        this.callbacks.onIceDisconnected?.();
+      } else if (this.pc.iceConnectionState === "failed") {
+        this.callbacks.onIceFailed?.();
+      } else if (
+        this.pc.iceConnectionState === "connected" ||
+        this.pc.iceConnectionState === "completed"
+      ) {
+        this.callbacks.onIceConnected?.();
       }
     };
 
@@ -66,6 +86,42 @@ export class WebRTCChannel implements TransportChannel {
     await this.callbacks.onEncryptedSignal({ kind: "offer", sdp: offer });
   }
 
+  canRestartIce(): boolean {
+    if (this.closed || !this.isInitiator) {
+      return false;
+    }
+    if (this.pc.signalingState !== "stable") {
+      return false;
+    }
+    if (!this.dc || this.dc.readyState === "closing" || this.dc.readyState === "closed") {
+      return false;
+    }
+    return (
+      this.pc.iceConnectionState === "disconnected" ||
+      this.pc.iceConnectionState === "failed"
+    );
+  }
+
+  async restartIce(): Promise<boolean> {
+    if (!this.canRestartIce()) {
+      return false;
+    }
+    this.clearRestartRollbackTimer();
+    const offer = await this.pc.createOffer({ iceRestart: true });
+    await this.pc.setLocalDescription(offer);
+    await this.callbacks.onEncryptedSignal({ kind: "offer", sdp: offer });
+    this.restartRollbackTimer = setTimeout(() => {
+      this.restartRollbackTimer = null;
+      if (!this.closed && this.pc.signalingState === "have-local-offer") {
+        logger.warn("ice restart answer timeout, rolling back offer");
+        void this.pc.setLocalDescription({ type: "rollback" }).catch((err) => {
+          logger.warn("ice restart rollback failed", { err });
+        });
+      }
+    }, ICE_RESTART_ANSWER_TIMEOUT_MS);
+    return true;
+  }
+
   async handleRemoteSignal(signal: EncSignalPayload): Promise<void> {
     if (this.closed) {
       return;
@@ -80,6 +136,7 @@ export class WebRTCChannel implements TransportChannel {
       return;
     }
     if (signal.kind === "answer") {
+      this.clearRestartRollbackTimer();
       await this.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
       this.remoteDescSet = true;
       await this.flushCandidates();
@@ -99,7 +156,13 @@ export class WebRTCChannel implements TransportChannel {
   }
 
   isOpen(): boolean {
-    return !this.closed && this.dc !== null && this.dc.readyState === "open";
+    return (
+      !this.closed &&
+      this.dc !== null &&
+      this.dc.readyState === "open" &&
+      this.pc.iceConnectionState !== "failed" &&
+      this.pc.iceConnectionState !== "closed"
+    );
   }
 
   async sendFrame(frame: Uint8Array): Promise<void> {
@@ -150,12 +213,20 @@ export class WebRTCChannel implements TransportChannel {
       return;
     }
     this.closed = true;
+    this.clearRestartRollbackTimer();
     try {
       this.dc?.close();
     } catch {}
     try {
       this.pc.close();
     } catch {}
+  }
+
+  private clearRestartRollbackTimer(): void {
+    if (this.restartRollbackTimer !== null) {
+      clearTimeout(this.restartRollbackTimer);
+      this.restartRollbackTimer = null;
+    }
   }
 
   private attachDataChannel(channel: RTCDataChannel): void {

@@ -1,5 +1,6 @@
 import { appConfig } from "@/config/app.config";
 import { toHex } from "@/crypto/derive";
+import { AppError } from "@/errors/appError";
 import { MemoryBlobSink } from "@/storage/blob.sink";
 import { FileSystemAccessSink } from "@/storage/fsa.sink";
 import { sanitizeFilename } from "@/storage/sanitize";
@@ -41,6 +42,7 @@ interface SaveBatchTracker {
 interface ActiveRecvFile {
   meta: FileMetaPayload;
   sink: FileSink;
+  receivedBytes: number;
   lastAckedBytes: number;
   lastProgress: number;
   addedMemoryBytes: number;
@@ -108,6 +110,9 @@ export class FileReceiver {
   }
 
   handleOfferMeta(meta: FileMetaPayload): void {
+    if (!Number.isFinite(meta.size) || meta.size < 0 || meta.size > appConfig.maxFileBytes) {
+      throw new AppError("ERR_FRAME_TOO_LARGE", true, "Invalid or oversized file offer");
+    }
     meta.name = sanitizeFilename(meta.name);
     this.offeredFiles.set(meta.fileId, meta);
     const safeThumbnail = isSafeThumbnailDataUrl(meta.thumbnail) ? meta.thumbnail : undefined;
@@ -204,6 +209,13 @@ export class FileReceiver {
     const recv = this.activeRecvFiles.get(fileIdHex);
     if (!recv) return;
 
+    if (recv.receivedBytes + plaintext.byteLength > recv.meta.size) {
+      await this.cleanupRecv(fileIdHex, true);
+      this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
+      this.recordBatchOutcome(recv.batch, false);
+      throw new AppError("ERR_FRAME_TOO_LARGE", true, "Received bytes exceed declared file size");
+    }
+
     try {
       await recv.sink.writeChunk(seq, plaintext);
     } catch (err) {
@@ -212,6 +224,7 @@ export class FileReceiver {
       this.recordBatchOutcome(recv.batch, false);
       throw err;
     }
+    recv.receivedBytes += plaintext.byteLength;
 
     const written = recv.sink.bytesWritten();
     const progress = recv.meta.size > 0 ? Math.round((written / recv.meta.size) * 100) : 100;
@@ -286,6 +299,7 @@ export class FileReceiver {
     this.activeRecvFiles.set(meta.fileId, {
       meta,
       sink,
+      receivedBytes: 0,
       lastAckedBytes: 0,
       lastProgress: 0,
       addedMemoryBytes,

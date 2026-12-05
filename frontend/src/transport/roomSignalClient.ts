@@ -29,7 +29,12 @@ const CLOSE_REASON_CODES: Record<number, ErrorCode> = {
   4025: "ERR_CONN_INTERRUPTED",
 };
 
-const FALLBACK_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+const FALLBACK_ICE_SERVERS: RTCIceServer[] = [
+  { urls: "stun:stun.miwifi.com:3478" },
+  { urls: "stun:stun.chat.bilibili.com:3478" },
+  { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.l.google.com:19302" },
+];
 const ICE_FETCH_TIMEOUT_MS = 2500;
 const JOIN_TIMEOUT_MS = 8000;
 

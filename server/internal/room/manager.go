@@ -273,6 +273,7 @@ func (m *Manager) Dissolve(roomID, actorSlot, peerID string) (other *Peer) {
 }
 
 func (m *Manager) ReportMACFailure(roomID, reporterSlot, peerID string) (destroyed bool, kicked *Peer) {
+	var toClose []PeerConn
 	m.withRoomWrite(roomID, func(r *Room, now time.Time) {
 		if !hasMatchingPeer(r, reporterSlot, peerID) {
 			return
@@ -287,12 +288,15 @@ func (m *Manager) ReportMACFailure(roomID, reporterSlot, peerID string) (destroy
 		}
 		if r.MACFailures >= m.cfg.MaxMACFailures {
 			for _, p := range r.Peers {
-				_ = p.Conn.Close(errs.Kicked.WSCode, string(errs.Kicked.Code))
+				toClose = append(toClose, p.Conn)
 			}
 			m.destroyLocked(r, now)
 			destroyed = true
 		}
 	})
+	for _, conn := range toClose {
+		_ = conn.Close(errs.Kicked.WSCode, string(errs.Kicked.Code))
+	}
 	return destroyed, kicked
 }
 

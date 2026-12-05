@@ -38,4 +38,10 @@ describe("OrderedChunkWriter", () => {
     await writer.push(4, new Uint8Array([50]));
     expect(writer.bytesWritten()).toBe(6);
   });
+
+  it("rejects out-of-order chunks when pending buffer exceeds maxPendingBytes", async () => {
+    const writer = new OrderedChunkWriter(() => {}, 4);
+    await writer.push(1, new Uint8Array([1, 2, 3]));
+    await expect(writer.push(2, new Uint8Array([4, 5]))).rejects.toThrow("ERR_STORAGE_FAILED");
+  });
 });

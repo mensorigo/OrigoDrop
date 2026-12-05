@@ -32,6 +32,12 @@ For wire format byte layouts and HKDF domain labels, see [PROTOCOL.md](PROTOCOL.
 - **Why pin `pinnedCh` for the lifetime of a file transfer**: Relay frames use 256 KiB chunks while WebRTC P2P uses 32 KiB chunks (under Chrome/Safari SCTP limits). Switching channels mid-file causes `ERR_FRAME_TOO_LARGE` on P2P and cross-channel `FileComplete` races against in-flight chunks.
 - **`seq` vs `counter`**: `seq` is per-file chunk order (`0, 1, 2...`) consumed by `OrderedChunkWriter`; `counter` is per-session encryption order consumed by `SessionCipher`'s nonce and replay window.
 
+### 4-Tier ICE Fallback & Safe ICE Restart (`server/internal/handler/ice.go`, `frontend/src/transport/webrtc.channel.ts`, `frontend/src/transport/coordinator.ts`)
+- **Connectivity chain**: `LAN / IPv6 host` → `domestic + dual-stack STUN` (`miwifi`, `bilibili`, `cloudflare`, `google`) → `optional TURN` (RFC 8489 ephemeral HMAC-SHA1 via `TURN_SECRET` with `6h` default TTL matching `ROOM_MAX_TTL`, or static username+password fallback) → `built-in WSS blind relay`. WebRTC evaluates host, IPv6, STUN, and TURN candidates natively inside a single ICE negotiation; if P2P still does not open within the probe window, `TransportCoordinator` falls back to WSS relay.
+- **Why `canRestartIce()` instead of `!isOpen()`**: When ICE enters `disconnected`, the SCTP DataChannel is still `open` — that is the exact window where `createOffer({ iceRestart: true })` can recover the existing connection. Once a DataChannel reaches `closing`/`closed` (terminal state), `canRestartIce()` returns `false` so we do not waste restart attempts.
+- **Immediate failover & budget reset**: `isOpen()` returns `false` on `iceConnectionState === "failed" | "closed"`, and `onIceFailed` immediately degrades `p2p_connected` → `relay_connected` so active/new transfers do not stall waiting for `CreditWindow` timeouts. Only the `isInitiator` peer in `signalingState === "stable"` sends restart offers, `restartIce()` returns whether an offer was actually sent before counting against the 3-attempt budget (`2s` debounce, `15s` cooldown), and `onIceConnected` resets the budget after `10s` of stability. Because active file transfers pin `pinnedCh`, background P2P recovery never disrupts in-flight WSS transfers.
+- **Credential endpoint protection**: `GET /api/ice-servers` uses a dedicated `10 RPM / burst 5` per-IP rate limiter in `server/main.go` and validates `stun:`/`stuns:`/`turn:`/`turns:` URL schemes at startup.
+
 ### Credit-Based Flow Control (`frontend/src/transfer/creditWindow.ts` — `CreditWindow`)
 - **Why initial 8 MiB window, 2 MiB ack step, 15s overall deadline**: Prevents the sender from saturating browser memory or WebRTC DataChannel buffers during gigabyte transfers. `waitFor(neededBytes, timeoutMs)` computes a single overall `deadline = Date.now() + timeoutMs` across loop iterations, so even a slow-trickle peer sending 1-byte `CreditAck`s still fails cleanly with `ERR_CONN_INTERRUPTED` after 15 seconds.
 - **Non-positive grants & negative balance**: `grant()` ignores non-finite or `<= 0` values; `consume()` intentionally allows the balance to go negative if a peer under-acknowledges, faithfully reflecting the credit deficit instead of silently clamping to zero.
@@ -67,14 +73,14 @@ For wire format byte layouts and HKDF domain labels, see [PROTOCOL.md](PROTOCOL.
 
 ### Binary Relay Check Ordering (`server/internal/ws/handler.go` — `forwardBinary`)
 - **Order**: `MaxFrameBytes` → `OtherPeer` exists → IP/Global `RelayBudget` → `RoomRelayQuota` → `rateLimiter.WaitN` (outside mutex) → `SendBinary`.
-- **Why**: Avoids charging relay quotas when the peer has already disconnected, and ensures `WaitN` never blocks while holding `RoomRelayQuota.mu`. Binary frames are intentionally exempt from `peer.MsgRate` (text signaling rate limit).
+- **Why**: Avoids charging relay quotas when the peer has already disconnected, and ensures `WaitN` never blocks while holding `RoomRelayQuota.mu`. Valid forwarded binary frames are exempt from `peer.MsgRate` (text signaling rate limit) and throttled by byte/frame relay quotas instead; rejected binary frames (when relay is disabled or no peer is present) still consume `peer.MsgRate` to prevent unthrottled spam.
 
 ### Privacy-Preserving IP Prefix & Log Masking (`server/internal/middleware/ip.go`, `server/internal/logger/logger.go`)
 - **IPv6 `/64` normalization**: Residential IPv6 clients rotate interface IDs (low 64 bits) frequently; grouping by `/64` prevents trivial per-IP rate-limit bypass while remaining memory-only.
 - **`MaskRoomID`**: Truncates room identifiers in structured logs so operational logs never leak full routable room IDs.
 
 ### Read API Rate Limiting & Peer Ownership Checks (`server/main.go`, `server/internal/room/manager.go`)
-- **Read vs. write rate limiters**: `GET /api/ice-servers`, `GET /api/stats`, and `GET /api/notices` use a dedicated read limiter (`120 RPM / burst 40`) so 15s home polling never hits 429 while still preventing abusive scraping.
+- **Read vs. write rate limiters**: `GET /api/stats` and `GET /api/notices` use a dedicated read limiter (`120 RPM / burst 40`) so 15s home polling never hits 429 while still preventing abusive scraping; `GET /api/ice-servers` uses a stricter `10 RPM / burst 5` limiter to prevent unauthenticated TURN credential harvesting.
 - **`hasMatchingPeer(r, slot, peerID)`**: All state-mutating room operations (`Leave`, `Dissolve`, `ReportMACFailure`, `KickAndReset`, `MarkVerifyReady`) validate `peerID` so a stale socket racing with a reconnected peer can never mutate or kick the new slot holder.
 
 ---

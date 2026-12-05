@@ -5,6 +5,16 @@ import { WebRTCChannel } from "@/transport/webrtc.channel";
 import { WSSRelayChannel } from "@/transport/wss.channel";
 import type { EncSignalPayload, TransportState } from "@/types/protocol";
 
+const ICE_RESTART_DEBOUNCE_MS = 2000;
+const ICE_RESTART_COOLDOWN_MS = 15_000;
+const ICE_STABLE_RESET_MS = 10_000;
+const MAX_ICE_RESTARTS = 3;
+
+interface NetworkInfoLike {
+  addEventListener?: (type: "change", listener: () => void) => void;
+  removeEventListener?: (type: "change", listener: () => void) => void;
+}
+
 export interface CoordinatorCallbacks {
   onStateChange: (state: TransportState) => void;
   onEncryptedSignal: (signal: EncSignalPayload) => Promise<void>;
@@ -15,7 +25,14 @@ export class TransportCoordinator {
   private p2p: WebRTCChannel | null = null;
   private relay: WSSRelayChannel | null = null;
   private state: TransportState = "probing_p2p";
+  private isInitiator = false;
   private probeTimer: ReturnType<typeof setTimeout> | null = null;
+  private iceRestartTimer: ReturnType<typeof setTimeout> | null = null;
+  private iceStableTimer: ReturnType<typeof setTimeout> | null = null;
+  private iceRestartCount = 0;
+  private lastIceRestartAt = 0;
+  private iceRestartInFlight = false;
+  private networkChangeHandler: (() => void) | null = null;
 
   constructor(
     private readonly relayEnabled: boolean,
@@ -24,6 +41,10 @@ export class TransportCoordinator {
 
   start(ws: WebSocket, iceServers: RTCIceServer[], isInitiator: boolean): void {
     this.stop();
+    this.isInitiator = isInitiator;
+    this.iceRestartCount = 0;
+    this.lastIceRestartAt = 0;
+    this.iceRestartInFlight = false;
     this.relay = new WSSRelayChannel(ws);
     this.setState("probing_p2p");
 
@@ -32,15 +53,42 @@ export class TransportCoordinator {
       onBinaryFrame: this.callbacks.onBinaryFrame,
       onOpen: () => {
         this.clearProbeTimer();
+        this.clearIceRestartTimer();
+        this.clearIceStableTimer();
+        this.iceRestartCount = 0;
+        this.lastIceRestartAt = 0;
         this.setState("p2p_connected");
       },
       onClose: () => {
+        this.clearIceRestartTimer();
+        this.clearIceStableTimer();
         if (this.state === "p2p_connected") {
-          if (this.relayEnabled && this.relay?.isOpen()) {
-            this.setState("relay_connected");
-          } else {
-            this.setState("disconnected");
-          }
+          this.degradeToRelayOrDisconnect();
+        }
+      },
+      onIceDisconnected: () => {
+        this.clearIceStableTimer();
+        this.scheduleIceRestart(ICE_RESTART_DEBOUNCE_MS);
+      },
+      onIceFailed: () => {
+        this.clearIceStableTimer();
+        if (this.state === "p2p_connected") {
+          this.degradeToRelayOrDisconnect();
+        }
+        this.scheduleIceRestart(ICE_RESTART_DEBOUNCE_MS);
+      },
+      onIceConnected: () => {
+        this.clearIceRestartTimer();
+        if (this.p2p?.isOpen() && this.state === "relay_connected") {
+          this.setState("p2p_connected");
+        }
+        if (this.iceRestartCount > 0 || this.lastIceRestartAt > 0) {
+          this.clearIceStableTimer();
+          this.iceStableTimer = setTimeout(() => {
+            this.iceStableTimer = null;
+            this.iceRestartCount = 0;
+            this.lastIceRestartAt = 0;
+          }, ICE_STABLE_RESET_MS);
         }
       },
     });
@@ -55,6 +103,8 @@ export class TransportCoordinator {
         }
       }
     }, appConfig.p2pConnectTimeoutMs);
+
+    this.attachNetworkListeners();
 
     if (isInitiator) {
       void this.p2p.startOffer();
@@ -81,16 +131,119 @@ export class TransportCoordinator {
 
   stop(): void {
     this.clearProbeTimer();
+    this.clearIceRestartTimer();
+    this.clearIceStableTimer();
+    this.detachNetworkListeners();
     this.p2p?.close();
     this.p2p = null;
     this.relay = null;
+    this.isInitiator = false;
+    this.iceRestartCount = 0;
+    this.lastIceRestartAt = 0;
+    this.iceRestartInFlight = false;
     this.setState("disconnected");
+  }
+
+  private degradeToRelayOrDisconnect(): void {
+    if (this.relayEnabled && this.relay?.isOpen()) {
+      this.setState("relay_connected");
+    } else {
+      this.setState("disconnected");
+    }
+  }
+
+  private scheduleIceRestart(delayMs: number): void {
+    if (!this.isInitiator || !this.p2p || !this.p2p.canRestartIce()) {
+      return;
+    }
+    if (!this.relay?.isOpen()) {
+      return;
+    }
+    if (
+      this.iceRestartInFlight ||
+      this.iceRestartCount >= MAX_ICE_RESTARTS ||
+      this.iceRestartTimer !== null
+    ) {
+      return;
+    }
+    const elapsedSinceLast = Date.now() - this.lastIceRestartAt;
+    const waitMs =
+      this.lastIceRestartAt > 0 && elapsedSinceLast < ICE_RESTART_COOLDOWN_MS
+        ? Math.max(delayMs, ICE_RESTART_COOLDOWN_MS - elapsedSinceLast)
+        : delayMs;
+
+    this.iceRestartTimer = setTimeout(() => {
+      this.iceRestartTimer = null;
+      if (
+        !this.isInitiator ||
+        !this.p2p ||
+        !this.p2p.canRestartIce() ||
+        !this.relay?.isOpen() ||
+        this.iceRestartInFlight ||
+        this.iceRestartCount >= MAX_ICE_RESTARTS
+      ) {
+        return;
+      }
+      const p2p = this.p2p;
+      this.iceRestartInFlight = true;
+      void p2p
+        .restartIce()
+        .then((sent) => {
+          if (this.p2p !== p2p) return;
+          if (sent) {
+            this.iceRestartCount += 1;
+            this.lastIceRestartAt = Date.now();
+            logger.info("triggering ice restart", { attempt: this.iceRestartCount });
+          }
+        })
+        .catch((err) => {
+          logger.warn("ice restart failed", { err });
+        })
+        .finally(() => {
+          this.iceRestartInFlight = false;
+        });
+    }, waitMs);
+  }
+
+  private attachNetworkListeners(): void {
+    if (typeof window === "undefined") return;
+    const onNetworkChange = () => {
+      if (this.relay?.isOpen() && this.p2p?.canRestartIce()) {
+        this.scheduleIceRestart(ICE_RESTART_DEBOUNCE_MS);
+      }
+    };
+    this.networkChangeHandler = onNetworkChange;
+    window.addEventListener("online", onNetworkChange);
+    const conn = (navigator as Navigator & { connection?: NetworkInfoLike }).connection;
+    conn?.addEventListener?.("change", onNetworkChange);
+  }
+
+  private detachNetworkListeners(): void {
+    if (!this.networkChangeHandler || typeof window === "undefined") return;
+    window.removeEventListener("online", this.networkChangeHandler);
+    const conn = (navigator as Navigator & { connection?: NetworkInfoLike }).connection;
+    conn?.removeEventListener?.("change", this.networkChangeHandler);
+    this.networkChangeHandler = null;
   }
 
   private clearProbeTimer(): void {
     if (this.probeTimer !== null) {
       clearTimeout(this.probeTimer);
       this.probeTimer = null;
+    }
+  }
+
+  private clearIceRestartTimer(): void {
+    if (this.iceRestartTimer !== null) {
+      clearTimeout(this.iceRestartTimer);
+      this.iceRestartTimer = null;
+    }
+  }
+
+  private clearIceStableTimer(): void {
+    if (this.iceStableTimer !== null) {
+      clearTimeout(this.iceStableTimer);
+      this.iceStableTimer = null;
     }
   }
 

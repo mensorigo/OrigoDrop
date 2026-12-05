@@ -159,4 +159,60 @@ describe("FileReceiver", () => {
     expect(lastSink?.aborted).toBe(true);
     expect(updates.some((u) => u.patch.status === "failed")).toBe(true);
   });
+
+  it("aborts and rejects when incoming chunks exceed declared meta.size", async () => {
+    const updates: Array<{ fileId: string; patch: Partial<FileChatItem> }> = [];
+    const receiver = new FileReceiver({
+      sendControlFrame: async () => {},
+      onChatItemAdd: () => {},
+      onFileItemUpdate: (fileId, patch) => updates.push({ fileId, patch }),
+    });
+
+    const fileId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    receiver.handleOfferMeta({
+      fileId,
+      name: "tiny.bin",
+      size: 4,
+      totalChunks: 1,
+      chunkSize: 4,
+    });
+    await receiver.acceptFile(fileId);
+    await expect(
+      receiver.handleChunk(0, hexToBytes(fileId), new Uint8Array([1, 2, 3, 4, 5])),
+    ).rejects.toThrow("ERR_FRAME_TOO_LARGE");
+
+    expect(lastSink?.aborted).toBe(true);
+    expect(updates.some((u) => u.patch.status === "failed")).toBe(true);
+  });
+
+  it("rejects invalid or oversized file offer metadata", () => {
+    const added: ChatItem[] = [];
+    const receiver = new FileReceiver({
+      sendControlFrame: async () => {},
+      onChatItemAdd: (item) => added.push(item),
+      onFileItemUpdate: () => {},
+    });
+
+    expect(() =>
+      receiver.handleOfferMeta({
+        fileId: "cccccccccccccccccccccccccccccccc",
+        name: "bad.bin",
+        size: -1,
+        totalChunks: 1,
+        chunkSize: 1024,
+      }),
+    ).toThrow("ERR_FRAME_TOO_LARGE");
+
+    expect(() =>
+      receiver.handleOfferMeta({
+        fileId: "dddddddddddddddddddddddddddddddd",
+        name: "huge.bin",
+        size: Number.MAX_SAFE_INTEGER,
+        totalChunks: 1,
+        chunkSize: 1024,
+      }),
+    ).toThrow("ERR_FRAME_TOO_LARGE");
+
+    expect(added).toHaveLength(0);
+  });
 });

@@ -1,9 +1,5 @@
-import { toHex } from "@/crypto/derive";
-import {
-  createRawImageUrls,
-  sanitizeFilename,
-  triggerOctetStreamDownload,
-} from "@/storage/sanitize";
+import { AppError } from "@/errors/appError";
+import { createRawImageUrls, sanitizeFilename } from "@/storage/sanitize";
 import type { ChatItem, ImageHeaderPayload } from "@/types/protocol";
 
 const TEXT_DECODER = new TextDecoder();
@@ -38,22 +34,7 @@ export async function decodeInlineImage(plaintext: Uint8Array): Promise<{
         read: false,
       },
     };
-  } catch {
-    const fallbackId = toHex(crypto.getRandomValues(new Uint8Array(16)));
-    triggerOctetStreamDownload([imgBytes], safeName);
-    return {
-      chatItem: {
-        id: header.id ?? fallbackId,
-        sender: "peer",
-        kind: "file",
-        fileId: fallbackId,
-        name: safeName,
-        size: imgBytes.byteLength,
-        progress: 100,
-        status: "completed",
-        timestamp: Date.now(),
-        read: false,
-      },
-    };
+  } catch (err) {
+    throw new AppError("ERR_STORAGE_FAILED", true, err);
   }
 }
