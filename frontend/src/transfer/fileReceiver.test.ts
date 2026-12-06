@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { StreamingSha256 } from "@/crypto/sha256";
 import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import type { FileSink } from "@/storage/sink.interface";
+import { createReceiveSink } from "@/storage/sinkFactory";
 import { FileReceiver, type SaveResultNotice } from "@/transfer/fileReceiver";
 import { FrameType, type ChatItem, type FileChatItem, type FileMetaPayload } from "@/types/protocol";
 
@@ -313,5 +315,65 @@ describe("FileReceiver", () => {
     expect(lastSink?.aborted).toBe(true);
     expect(lastSink?.closed).toBe(false);
     expect(updates.some((u) => u.patch.status === "failed")).toBe(true);
+  });
+
+  it("resumes from sink initialBytes and verifies full-file SHA-256 via computeSha256", async () => {
+    const fullData = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    const hasher = new StreamingSha256();
+    hasher.update(fullData);
+    const fullSha = hasher.digestHex();
+    let closed = false;
+    let writtenTail = 0;
+    const resumableSink: FileSink = {
+      initialBytes: 3,
+      async writeChunk(_seq, data) {
+        writtenTail += data.byteLength;
+      },
+      bytesWritten() {
+        return 3 + writtenTail;
+      },
+      async computeSha256() {
+        return fullSha;
+      },
+      async close() {
+        closed = true;
+      },
+      async abort() {},
+    };
+    vi.mocked(createReceiveSink).mockResolvedValueOnce({
+      sink: resumableSink,
+      addedMemoryBytes: 0,
+    });
+
+    const sentPayloads: Array<{ type: FrameType; payload: unknown }> = [];
+    const updates: Array<{ fileId: string; patch: Partial<FileChatItem> }> = [];
+    const receiver = new FileReceiver({
+      sendControlFrame: async (type, _id, payload) => {
+        sentPayloads.push({ type, payload });
+      },
+      onChatItemAdd: () => {},
+      onFileItemUpdate: (fileId, patch) => updates.push({ fileId, patch }),
+    });
+
+    const fileId = "56565656565656565656565656565656";
+    receiver.handleOfferMeta({
+      fileId,
+      name: "resumed.bin",
+      size: 6,
+      totalChunks: 2,
+      chunkSize: 3,
+    });
+    await receiver.acceptFile(fileId, { skipFilePicker: true });
+
+    expect(sentPayloads).toContainEqual({
+      type: FrameType.FileAccept,
+      payload: { fileId, resumeOffset: 3 },
+    });
+
+    await receiver.handleChunk(0, hexToBytes(fileId), new Uint8Array([4, 5, 6]));
+    await receiver.handleComplete({ fileId, totalBytes: 6, sha256: fullSha });
+
+    expect(closed).toBe(true);
+    expect(updates.some((u) => u.patch.status === "completed" && u.patch.progress === 100)).toBe(true);
   });
 });

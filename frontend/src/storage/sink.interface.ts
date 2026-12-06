@@ -1,8 +1,11 @@
 export interface FileSink {
+  readonly initialBytes?: number;
   writeChunk(seq: number, data: Uint8Array): Promise<void>;
   bytesWritten(): number;
   close(): Promise<void>;
   abort(): Promise<void>;
+  pause?(): Promise<void>;
+  computeSha256?(): Promise<string>;
 }
 
 export interface SavePickerWindow extends Window {
@@ -22,4 +25,8 @@ export function supportsFileSystemAccess(): boolean {
 export function supportsDirectoryPicker(): boolean {
   const w = window as SavePickerWindow;
   return typeof w.showDirectoryPicker === "function";
+}
+
+export function supportsOpfs(): boolean {
+  return typeof navigator !== "undefined" && typeof navigator.storage?.getDirectory === "function";
 }

@@ -1,29 +1,16 @@
 import { appConfig } from "@/config/app.config";
-import { SessionCipher, ZERO_FILE_ID } from "@/crypto/cipher";
-import { decodeBase64, encodeBase64 } from "@/crypto/crockford";
-import { EcdhHandshake } from "@/crypto/ecdhHandshake";
+import type { SessionCipher } from "@/crypto/cipher";
+import { decodeBase64 } from "@/crypto/crockford";
 import { AppError, toErrorCode } from "@/errors/appError";
 import type { ErrorCode } from "@/types/error";
 import type { DerivedIdentity } from "@/types/identity";
 import type { TransportChannel } from "@/transport/channel.interface";
-import { TransportCoordinator } from "@/transport/coordinator";
 import { createReconnectService, type ReconnectService } from "@/transport/reconnectService";
-import {
-  fetchRuntimeTransportConfig,
-  resolveCloseErrorCode,
-  RoomSignalClient,
-} from "@/transport/roomSignalClient";
-import {
-  FrameType,
-  PROTOCOL_VERSION,
-  type EncSignalPayload,
-  type RoomState,
-  type SignalEnvelope,
-  type TransportState,
-} from "@/types/protocol";
-
-const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder();
+import { decideSocketCloseAction } from "@/transport/roomDisconnectPolicy";
+import { fetchRuntimeTransportConfig, RoomSignalClient } from "@/transport/roomSignalClient";
+import { RoomTransportRunner } from "@/transport/roomTransportRunner";
+import { SessionHandshakeController } from "@/transport/sessionHandshakeController";
+import type { FrameType, RoomState, SignalEnvelope, TransportState } from "@/types/protocol";
 
 export interface RoomResumeRequest {
   slot: "host" | "guest";
@@ -38,6 +25,7 @@ export interface RoomSessionCallbacks {
   onVerifySyncedChange: (synced: boolean) => void;
   onManualSasChange?: (enabled: boolean) => void;
   onError: (err: AppError) => void;
+  onTransferSuspend?: () => void;
   onTransferAbort?: () => void;
   onDissolved: (code: ErrorCode) => void;
   onResumeCredentials?: (
@@ -54,9 +42,9 @@ export interface RoomSessionCallbacks {
 export class RoomSession {
   private readonly signalClient = new RoomSignalClient();
   private readonly reconnect: ReconnectService;
+  private readonly handshakeCtrl: SessionHandshakeController;
+  private readonly transportRunner: RoomTransportRunner;
   private abortCtrl: AbortController | null = null;
-  private handshake: EcdhHandshake | null = null;
-  private coordinator: TransportCoordinator | null = null;
   private derived: DerivedIdentity | null = null;
   private slot: "host" | "guest" | null = null;
   private resumeToken: string | null = null;
@@ -73,22 +61,60 @@ export class RoomSession {
   ) {
     this.reconnect =
       reconnectService ??
-      createReconnectService({
-        enabled: appConfig.reconnectEnabled,
-        graceMs: 20_000,
-      });
+      createReconnectService({ enabled: appConfig.reconnectEnabled, graceMs: 20_000 });
+    this.transportRunner = new RoomTransportRunner({
+      onStateChange: (next) => this.callbacks.onTransportStateChange(next),
+      onUnexpectedDrop: (wsOpen) => this.handleTransportDrop(wsOpen),
+      onEncryptedSignal: async (sig) => {
+        const ws = this.signalClient.socket();
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        const encoded = await this.handshakeCtrl.encryptSignal(sig);
+        if (encoded) this.signalClient.sendEnvelope({ v: 1, type: "enc_signal", frame: encoded });
+      },
+      onBinaryFrame: (frame) => {
+        this.signalClient.enqueue(
+          () => this.handshakeCtrl.handleIncomingBinary(frame),
+          (err) => this.callbacks.onError(err),
+        );
+      },
+    });
+    this.handshakeCtrl = new SessionHandshakeController({
+      sendEnvelope: (env) => this.signalClient.sendEnvelope(env),
+      onSasCodeChange: (sas) => this.callbacks.onSasCodeChange(sas),
+      onProtocolMismatch: () => {
+        this.reconnect.markIntentionalClose();
+        this.callbacks.onDissolved("ERR_PROTOCOL_MISMATCH");
+      },
+      onMacFail: (err) => this.callbacks.onError(err),
+      onReady: (isInitiator) => {
+        this.setRoomState("ready");
+        const ws = this.signalClient.socket();
+        if (ws && this.getCipher()) {
+          this.transportRunner.start(
+            ws,
+            this.iceServers,
+            isInitiator,
+            this.relayEnabled,
+            this.iceRestartEnabled,
+          );
+        }
+      },
+      onRemoteSignal: (sig) => this.transportRunner.handleRemoteSignal(sig),
+      onAppFrame: (type, seq, fileIdBytes, plaintext) =>
+        this.callbacks.onAppFrame(type, seq, fileIdBytes, plaintext),
+    });
   }
 
   activeChannel(): TransportChannel | null {
-    return this.coordinator?.activeChannel() ?? null;
+    return this.transportRunner.activeChannel();
   }
 
   getCipher(): SessionCipher | null {
-    return this.handshake?.getCipher() ?? null;
+    return this.handshakeCtrl.getCipher();
   }
 
   isP2PActive(): boolean {
-    return this.coordinator?.isP2PActive() ?? false;
+    return this.transportRunner.isP2PActive();
   }
 
   isReconnectEnabled(): boolean {
@@ -119,10 +145,9 @@ export class RoomSession {
     this.reconnect.reset();
     this.abortCtrl?.abort();
     this.abortCtrl = null;
-    this.stopCoordinator();
+    this.transportRunner.stop();
     this.signalClient.close(1000);
-    this.handshake?.reset();
-    this.handshake = null;
+    this.handshakeCtrl.destroy();
     this.derived = null;
     this.slot = null;
     this.resumeToken = null;
@@ -174,7 +199,7 @@ export class RoomSession {
     const signal = this.abortCtrl?.signal;
     if (!derived || !signal || signal.aborted) return;
 
-    this.handshake = new EcdhHandshake(derived.psk);
+    this.handshakeCtrl.init(derived.psk);
     const resume =
       isResume && this.slot && this.resumeToken
         ? { slot: this.slot, token: this.resumeToken }
@@ -182,7 +207,7 @@ export class RoomSession {
 
     this.signalClient.open(derived.roomId, resume, signal, {
       onEnvelope: (msg) => this.processEnvelope(msg),
-      onBinary: (data) => this.handleIncomingBinary(data),
+      onBinary: (data) => this.handshakeCtrl.handleIncomingBinary(data),
       onSocketError: () => {
         if (!this.wasPairedSession && this.joinedReceived && !this.isP2PActive()) {
           this.callbacks.onError(new AppError("ERR_NETWORK_FAILED", true));
@@ -190,9 +215,7 @@ export class RoomSession {
       },
       onSocketClose: (ev) => this.handleSocketClose(ev),
       onJoinTimeout: () => {
-        if (!this.joinedReceived) {
-          this.callbacks.onDissolved("ERR_CONN_INTERRUPTED");
-        }
+        if (!this.joinedReceived) this.callbacks.onDissolved("ERR_CONN_INTERRUPTED");
       },
       onUnhandledError: (err) => this.callbacks.onError(err),
     });
@@ -219,38 +242,18 @@ export class RoomSession {
         this.reconnect.onConnected();
         this.slot = msg.role;
         this.resumeToken = msg.resumeToken ?? null;
-        if (msg.peerCount === 2) {
-          this.wasPairedSession = true;
-        }
-        if (this.reconnect.isEnabled() && this.slot && this.resumeToken) {
-          this.callbacks.onResumeCredentials?.({
-            slot: this.slot,
-            resumeToken: this.resumeToken,
-            wasPaired: this.wasPairedSession,
-          });
-        } else {
-          this.callbacks.onResumeCredentials?.(null);
-        }
-        if (msg.peerCount === 2) {
-          await this.beginHandshake();
-        } else if (msg.restored && this.wasPairedSession) {
-          this.setRoomState("reconnecting");
-        } else {
-          this.setRoomState("waiting_peer");
-        }
+        if (msg.peerCount === 2) this.wasPairedSession = true;
+        this.emitResumeCredentials();
+        if (msg.peerCount === 2) await this.beginHandshake();
+        else if (msg.restored && this.wasPairedSession) this.setRoomState("reconnecting");
+        else this.setRoomState("waiting_peer");
         break;
       case "peer_joined":
         this.wasPairedSession = true;
-        if (this.reconnect.isEnabled() && this.slot && this.resumeToken) {
-          this.callbacks.onResumeCredentials?.({
-            slot: this.slot,
-            resumeToken: this.resumeToken,
-            wasPaired: true,
-          });
-        }
+        this.emitResumeCredentials();
         if (msg.restored) {
-          this.stopCoordinator();
-          this.handshake?.reset();
+          this.transportRunner.stop();
+          this.handshakeCtrl.reset();
         }
         await this.beginHandshake();
         break;
@@ -263,10 +266,19 @@ export class RoomSession {
         this.resetCryptoState();
         break;
       case "ecdh_pub":
-        await this.handlePeerPub(msg.pub, msg.proto);
+        if (
+          this.roomState !== "joining" &&
+          this.roomState !== "waiting_peer" &&
+          this.roomState !== "negotiating_key"
+        ) {
+          break;
+        }
+        this.wasPairedSession = true;
+        this.setRoomState("negotiating_key");
+        await this.handshakeCtrl.handlePeerPub(msg.pub, msg.proto);
         break;
       case "key_confirm":
-        await this.handleKeyConfirm(msg.mac);
+        await this.handshakeCtrl.handleKeyConfirm(msg.mac);
         break;
       case "sync_verified":
         this.callbacks.onVerifySyncedChange(true);
@@ -278,185 +290,83 @@ export class RoomSession {
         this.callbacks.onDissolved("ERR_ROOM_DISSOLVED");
         break;
       case "enc_signal":
-        await this.handleIncomingBinary(decodeBase64(msg.frame));
+        await this.handshakeCtrl.handleIncomingBinary(decodeBase64(msg.frame));
         break;
     }
   }
 
-  private async beginHandshake(): Promise<void> {
-    if (!this.handshake) return;
-    this.setRoomState("negotiating_key");
-    await this.handshake.begin((pub) => {
-      this.signalClient.sendEnvelope({
-        v: 1,
-        type: "ecdh_pub",
-        pub,
-        proto: PROTOCOL_VERSION,
+  private emitResumeCredentials(): void {
+    if (this.reconnect.isEnabled() && this.slot && this.resumeToken) {
+      this.callbacks.onResumeCredentials?.({
+        slot: this.slot,
+        resumeToken: this.resumeToken,
+        wasPaired: this.wasPairedSession,
       });
-    });
+    } else {
+      this.callbacks.onResumeCredentials?.(null);
+    }
   }
 
-  private async handlePeerPub(pubBase64: string, peerProto?: number): Promise<void> {
-    if (!this.handshake) return;
-    if (
-      this.roomState !== "joining" &&
-      this.roomState !== "waiting_peer" &&
-      this.roomState !== "negotiating_key"
-    ) {
-      return;
-    }
-    if (peerProto !== PROTOCOL_VERSION) {
-      this.reconnect.markIntentionalClose();
-      this.callbacks.onDissolved("ERR_PROTOCOL_MISMATCH");
-      return;
-    }
-    this.wasPairedSession = true;
-    await this.beginHandshake();
-    const accepted = await this.handshake.acceptPeerPub(pubBase64);
-    if (!accepted) return;
-    this.callbacks.onSasCodeChange(accepted.sasCode);
-    this.signalClient.sendEnvelope({ v: 1, type: "key_confirm", mac: accepted.macBase64 });
+  private async beginHandshake(): Promise<void> {
+    this.setRoomState("negotiating_key");
+    await this.handshakeCtrl.begin();
   }
 
-  private async handleKeyConfirm(macBase64: string): Promise<void> {
-    if (!this.handshake) return;
-    const res = await this.handshake.confirmPeerMac(macBase64);
-    if (res.alreadyConfirmed) return;
-    if (!res.ok || !res.keys) {
-      this.signalClient.sendEnvelope({ v: 1, type: "mac_fail" });
-      this.callbacks.onError(new AppError("ERR_PEER_MAC_FAILED", true));
-      return;
-    }
-    this.setRoomState("ready");
-    this.startTransport(res.keys.role === "A");
-  }
-
-  private startTransport(isInitiator: boolean): void {
-    const ws = this.signalClient.socket();
-    if (!ws || !this.getCipher()) return;
-    let hadActiveTransport = false;
-    const coord = new TransportCoordinator(
-      this.relayEnabled,
-      {
-        onStateChange: (next) => {
-          this.callbacks.onTransportStateChange(next);
-          if (next === "p2p_connected" || next === "relay_connected") {
-            hadActiveTransport = true;
-            return;
-          }
-          if (
-            next === "disconnected" &&
-            hadActiveTransport &&
-            this.coordinator === coord &&
-            this.wasPairedSession &&
-            this.roomState === "ready"
-          ) {
-            if (ws.readyState !== WebSocket.OPEN) {
-              this.suspendActiveTransport();
-              const scheduled = this.reconnect.schedule(
-                () => this.openSocket(true),
-                () => this.callbacks.onDissolved("ERR_CONN_INTERRUPTED"),
-              );
-              if (scheduled) {
-                this.setRoomState("reconnecting");
-                return;
-              }
-              this.callbacks.onDissolved("ERR_CONN_INTERRUPTED");
-              return;
-            }
-            this.callbacks.onDissolved("ERR_ROOM_DISSOLVED");
-          }
-        },
-        onEncryptedSignal: async (sig) => {
-          const cipher = this.getCipher();
-          if (!cipher || ws.readyState !== WebSocket.OPEN) return;
-          const raw = TEXT_ENCODER.encode(JSON.stringify(sig));
-          const frame = await cipher.encryptFrame(FrameType.EncSignal, 0, 0, ZERO_FILE_ID, raw);
-          this.signalClient.sendEnvelope({ v: 1, type: "enc_signal", frame: encodeBase64(frame) });
-        },
-        onBinaryFrame: (frame) => {
-          this.signalClient.enqueue(
-            () => this.handleIncomingBinary(frame),
-            (err) => this.callbacks.onError(err),
-          );
-        },
-      },
-      this.iceRestartEnabled,
+  private tryScheduleReconnect(): boolean {
+    this.suspendActiveTransport();
+    const scheduled = this.reconnect.schedule(
+      () => this.openSocket(true),
+      () => this.callbacks.onDissolved("ERR_CONN_INTERRUPTED"),
     );
-    this.coordinator = coord;
-    coord.start(ws, this.iceServers, isInitiator);
+    if (scheduled) this.setRoomState("reconnecting");
+    return scheduled;
   }
 
-  private async handleIncomingBinary(rawFrame: Uint8Array): Promise<void> {
-    const cipher = this.getCipher();
-    if (!cipher) return;
-    const decoded = await cipher.decryptFrame(rawFrame);
-    if (decoded.type === FrameType.EncSignal) {
-      if (!this.handshake?.isConfirmed()) return;
-      const sig = JSON.parse(TEXT_DECODER.decode(decoded.plaintext)) as EncSignalPayload;
-      await this.coordinator?.handleRemoteSignal(sig);
+  private handleTransportDrop(wsOpen: boolean): void {
+    if (!this.wasPairedSession || this.roomState !== "ready") return;
+    if (!wsOpen) {
+      if (!this.tryScheduleReconnect()) this.callbacks.onDissolved("ERR_CONN_INTERRUPTED");
       return;
     }
-    if (!this.handshake?.isConfirmed()) return;
-    await this.callbacks.onAppFrame(decoded.type, decoded.seq, decoded.fileId, decoded.plaintext);
+    this.callbacks.onDissolved("ERR_ROOM_DISSOLVED");
   }
 
   private handleSocketClose(ev: CloseEvent): void {
-    const mappedCode = resolveCloseErrorCode(ev);
-    if (mappedCode) {
-      this.reconnect.reset();
-      this.callbacks.onDissolved(mappedCode);
+    const action = decideSocketCloseAction(ev, {
+      p2pActive: this.isP2PActive(),
+      wasPaired: this.wasPairedSession,
+      hasResumeCreds: Boolean(this.slot && this.resumeToken),
+      joinedReceived: this.joinedReceived,
+    });
+    if (action.kind === "ignore") return;
+    if (action.kind === "dissolve") {
+      if (action.resetReconnect) this.reconnect.reset();
+      this.callbacks.onDissolved(action.code);
       return;
     }
-    if (this.isP2PActive() && ev.code < 4000) {
+    if (action.kind === "try_reconnect") {
+      if (this.tryScheduleReconnect()) return;
+      this.callbacks.onDissolved("ERR_CONN_INTERRUPTED");
       return;
     }
-    if (this.wasPairedSession && ev.code !== 1000 && ev.code !== 1001 && ev.code < 4000) {
-      this.suspendActiveTransport();
-      const scheduled = this.reconnect.schedule(
-        () => this.openSocket(true),
-        () => this.callbacks.onDissolved("ERR_CONN_INTERRUPTED"),
-      );
-      if (scheduled) {
-        this.setRoomState("reconnecting");
-        return;
-      }
-    }
-    if (this.wasPairedSession || !this.joinedReceived) {
-      this.reconnect.reset();
-      const code = ev.code >= 4000 ? toErrorCode(ev.reason || "ERR_UNKNOWN") : "ERR_CONN_INTERRUPTED";
-      this.callbacks.onDissolved(code);
-      return;
-    }
-    if (ev.code >= 4000) {
-      this.reconnect.reset();
-      this.callbacks.onError(new AppError(toErrorCode(ev.reason || "ERR_UNKNOWN"), false));
-      this.setRoomState("error");
-    } else if (this.roomState !== "error") {
-      this.setRoomState("closed");
-    }
+    this.resetCryptoState();
+    this.setRoomState("closed");
   }
 
   private suspendActiveTransport(): void {
-    this.callbacks.onTransferAbort?.();
-    this.stopCoordinator();
-    this.handshake?.reset();
+    if (this.callbacks.onTransferSuspend) this.callbacks.onTransferSuspend();
+    else this.callbacks.onTransferAbort?.();
+    this.transportRunner.stop();
+    this.handshakeCtrl.reset();
     this.callbacks.onTransportStateChange("disconnected");
-  }
-
-  private stopCoordinator(): void {
-    const coord = this.coordinator;
-    this.coordinator = null;
-    coord?.stop();
   }
 
   private resetCryptoState(): void {
-    this.stopCoordinator();
-    this.handshake?.reset();
+    this.transportRunner.stop();
+    this.handshakeCtrl.reset();
     this.callbacks.onSasCodeChange(null);
     this.callbacks.onVerifySyncedChange(false);
     this.callbacks.onTransportStateChange("disconnected");
-    this.setRoomState("waiting_peer");
   }
 
   private setRoomState(next: RoomState): void {

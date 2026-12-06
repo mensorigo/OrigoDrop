@@ -3,6 +3,8 @@ import { envNumber } from "@/config/env";
 export interface TransferConfig {
   readonly creditWaitTimeoutMs: number;
   readonly recvStallTimeoutMs: number;
+  readonly speedSampleIntervalMs: number;
+  readonly hashChunkBytes: number;
   readonly maxTextChars: number;
   readonly defaultMaxCreditBytes: number;
   readonly maxPendingChunkBytes: number;
@@ -19,6 +21,8 @@ export interface TransferConfig {
 export const transferConfig: TransferConfig = {
   creditWaitTimeoutMs: envNumber("VITE_CREDIT_WAIT_TIMEOUT_MS", 15_000),
   recvStallTimeoutMs: envNumber("VITE_RECV_STALL_TIMEOUT_MS", 20_000),
+  speedSampleIntervalMs: envNumber("VITE_SPEED_SAMPLE_INTERVAL_MS", 400),
+  hashChunkBytes: envNumber("VITE_HASH_CHUNK_BYTES", 1024 * 1024),
   maxTextChars: envNumber("VITE_MAX_TEXT_CHARS", 16_000),
   defaultMaxCreditBytes: envNumber("VITE_DEFAULT_MAX_CREDIT_BYTES", 8 * 1024 * 1024),
   maxPendingChunkBytes: envNumber("VITE_MAX_PENDING_CHUNK_BYTES", 16 * 1024 * 1024),

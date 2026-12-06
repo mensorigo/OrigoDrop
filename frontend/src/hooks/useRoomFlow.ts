@@ -48,10 +48,10 @@ export function useRoomFlow({
   onSignalVerifyReady,
   onHandshakeTimeout,
 }: UseRoomFlowParams): UseRoomFlowResult {
-  const [enteredRoom, setEnteredRoom] = useState(false);
+  const [enteredRoom, setEnteredRoom] = useState(() => Boolean(hasIdentity && initialEnteredRoom));
   const [verificationPhase, setVerificationPhase] = useState<VerificationPhase>("connecting");
 
-  const enteredRoomRef = useRef(false);
+  const enteredRoomRef = useRef(Boolean(hasIdentity && initialEnteredRoom));
   const reverifyPendingRef = useRef(false);
   const verifyingStartedAtRef = useRef<number | null>(null);
   const verifiedStartedAtRef = useRef<number | null>(null);
@@ -269,7 +269,7 @@ export function useRoomFlow({
   }
 
   return {
-    flowView: enteredRoom ? "room" : "lobby",
+    flowView: enteredRoom || initialEnteredRoom ? "room" : "lobby",
     verificationPhase,
     notifyExitComplete,
   };

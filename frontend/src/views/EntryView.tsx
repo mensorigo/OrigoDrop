@@ -1,5 +1,5 @@
 import gsap from "gsap";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EntryJoinCard } from "@/components/entry/EntryJoinCard";
 import { EntrySendCard } from "@/components/entry/EntrySendCard";
@@ -17,7 +17,7 @@ export function EntryView({ stats, onCreateRoom, onJoinByInput }: EntryViewProps
   const [busyAction, setBusyAction] = useState<"create" | "join" | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -29,6 +29,7 @@ export function EntryView({ stats, onCreateRoom, onJoinByInput }: EntryViewProps
         opacity: 0,
         duration: 0.55,
         stagger: 0.08,
+        clearProps: "transform",
       })
         .from(
           ".bento-card",
@@ -38,6 +39,7 @@ export function EntryView({ stats, onCreateRoom, onJoinByInput }: EntryViewProps
             scale: 0.97,
             duration: 0.6,
             stagger: 0.1,
+            clearProps: "transform",
           },
           "-=0.32",
         )
@@ -48,6 +50,7 @@ export function EntryView({ stats, onCreateRoom, onJoinByInput }: EntryViewProps
             opacity: 0,
             duration: 0.35,
             stagger: 0.06,
+            clearProps: "transform",
           },
           "-=0.28",
         )
@@ -57,6 +60,7 @@ export function EntryView({ stats, onCreateRoom, onJoinByInput }: EntryViewProps
             y: 14,
             opacity: 0,
             duration: 0.45,
+            clearProps: "transform",
           },
           "-=0.25",
         );
@@ -64,6 +68,7 @@ export function EntryView({ stats, onCreateRoom, onJoinByInput }: EntryViewProps
       gsap.to(".logo-float", {
         y: -6,
         duration: 2.6,
+        delay: 0.65,
         repeat: -1,
         yoyo: true,
         ease: "sine.inOut",

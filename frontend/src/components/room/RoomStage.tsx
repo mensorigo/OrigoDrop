@@ -1,6 +1,6 @@
 import gsap from "gsap";
 import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChatComposer, type PendingFileItem } from "@/components/room/ChatComposer";
 import { ChatFeed } from "@/components/room/ChatFeed";
@@ -17,6 +17,7 @@ export interface RoomStageProps {
   transportState: TransportState;
   sasCode: string | null;
   createdAt: number | null;
+  skipEntrance?: boolean;
   onLeave: () => void;
   ready: boolean;
   messages: ChatItem[];
@@ -35,6 +36,7 @@ export function RoomStage({
   transportState,
   sasCode,
   createdAt,
+  skipEntrance = false,
   onLeave,
   ready,
   messages,
@@ -103,7 +105,8 @@ export function RoomStage({
     enqueueFiles(files);
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (skipEntrance) return;
     const stage = stageRef.current;
     if (!stage) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -125,7 +128,7 @@ export function RoomStage({
     return () => {
       ctx.revert();
     };
-  }, []);
+  }, [skipEntrance]);
 
   const columnOffsetClass = sidebarCollapsed ? "pl-0" : EXPANDED_SIDEBAR_OFFSET_CLASS;
 

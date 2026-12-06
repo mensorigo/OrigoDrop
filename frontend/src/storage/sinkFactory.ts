@@ -2,7 +2,12 @@ import { appConfig } from "@/config/app.config";
 import { AppError } from "@/errors/appError";
 import { MemoryBlobSink } from "@/storage/blob.sink";
 import { FileSystemAccessSink } from "@/storage/fsa.sink";
-import { supportsFileSystemAccess, type FileSink } from "@/storage/sink.interface";
+import { OpfsResumeSink } from "@/storage/opfs.sink";
+import {
+  supportsFileSystemAccess,
+  supportsOpfs,
+  type FileSink,
+} from "@/storage/sink.interface";
 import { ServiceWorkerSink } from "@/storage/sw.sink";
 import type { FileMetaPayload } from "@/types/protocol";
 
@@ -30,8 +35,9 @@ async function assertBrowserStorageAvailable(neededBytes: number): Promise<void>
 export async function createReceiveSink(
   meta: FileMetaPayload,
   currentSessionMemUsed: number,
+  options?: { skipFilePicker?: boolean },
 ): Promise<{ sink: FileSink; addedMemoryBytes: number; savedLocation?: string }> {
-  if (supportsFileSystemAccess()) {
+  if (!options?.skipFilePicker && supportsFileSystemAccess()) {
     const fsaSink = await FileSystemAccessSink.create(meta.name);
     return {
       sink: fsaSink,
@@ -40,6 +46,15 @@ export async function createReceiveSink(
     };
   }
   await assertBrowserStorageAvailable(meta.size);
+  if (supportsOpfs()) {
+    try {
+      const opfsSink = await OpfsResumeSink.create(meta.fileId, meta.name, meta.size);
+      return {
+        sink: opfsSink,
+        addedMemoryBytes: 0,
+      };
+    } catch {}
+  }
   if (meta.size <= appConfig.autoReceiveMaxBytes) {
     if (currentSessionMemUsed + meta.size > appConfig.sessionMemoryMaxBytes) {
       throw new AppError("ERR_STORAGE_FAILED", true, "Session memory limit exceeded");

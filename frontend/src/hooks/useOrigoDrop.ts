@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { appConfig } from "@/config/app.config";
 import { parseSecretString } from "@/crypto/crockford";
 import {
@@ -6,82 +6,91 @@ import {
   extractAndScrubFragmentSecret,
   generateSecretBytes,
 } from "@/crypto/derive";
-import { AppError, normalizeError } from "@/errors/appError";
+import { AppError } from "@/errors/appError";
 import type { ErrorCode } from "@/types/error";
 import type { DerivedIdentity } from "@/types/identity";
+import {
+  collectAutoResumeFileIds,
+  detectInitialRestore,
+} from "@/hooks/sessionRestoreHelper";
+import { useAutoResumeTransfers } from "@/hooks/useAutoResumeTransfers";
+import { useSessionBootstrap } from "@/hooks/useSessionBootstrap";
 import { reportTransferStat } from "@/hooks/useSiteStats";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { isInAppBrowser } from "@/lib/browser";
+import { clearAllOpfsResumeFiles } from "@/storage/opfs.sink";
 import { FileTransferEngine, type SaveResultNotice } from "@/transfer/fileTransferEngine";
 import { RoomSession, type RoomResumeRequest } from "@/transport/roomSession";
 import {
   clearSessionResume,
-  loadSessionResume,
   saveSessionResume,
+  saveSessionSnapshot,
 } from "@/transport/sessionResumeStore";
-import type { ChatItem, EntryMode, RoomState, TransportState } from "@/types/protocol";
+import type {
+  ChatItem,
+  EntryMode,
+  FileMetaPayload,
+  RoomState,
+  TransportState,
+} from "@/types/protocol";
 
-export interface UseOrigoDropResult {
-  roomState: RoomState;
-  entryMode: EntryMode;
-  transportState: TransportState;
-  identity: DerivedIdentity | null;
-  roomCreatedAt: number | null;
-  sasCode: string | null;
-  verifySynced: boolean;
-  manualSasEnabled: boolean;
-  messages: ChatItem[];
-  lastError: AppError | null;
-  lastSaveResult: SaveResultNotice | null;
-  inAppPendingSecret: boolean;
-  resumedPairedSession: boolean;
-  createRoom: () => Promise<void>;
-  joinWithInput: (rawInput: string) => Promise<void>;
-  continueInAppBrowser: () => Promise<void>;
-  leaveRoom: () => void;
-  kickAndReset: () => Promise<void>;
-  signalVerifyReady: () => void;
-  abortHandshakeTimeout: () => void;
-  sendText: (text: string) => Promise<void>;
-  sendFile: (file: File) => Promise<void>;
-  acceptOfferedFile: (fileId: string) => Promise<void>;
-  acceptOfferedFiles: (fileIds: string[]) => Promise<void>;
-  deleteMessage: (id: string) => void;
-  markMessagesRead: (ids: string[]) => void;
-  getTransferMemoryBytes: () => number;
-}
-
-export function useOrigoDrop(): UseOrigoDropResult {
+export function useOrigoDrop() {
+  const [initialRestore] = useState(detectInitialRestore);
   const [roomState, setRoomState] = useState<RoomState>("idle");
-  const [entryMode, setEntryMode] = useState<EntryMode>("creator");
+  const [entryMode, setEntryMode] = useState<EntryMode>(initialRestore.entryMode);
   const [transportState, setTransportState] = useState<TransportState>("disconnected");
   const [identity, setIdentity] = useState<DerivedIdentity | null>(null);
-  const [roomCreatedAt, setRoomCreatedAt] = useState<number | null>(null);
+  const [roomCreatedAt, setRoomCreatedAt] = useState<number | null>(initialRestore.roomCreatedAt);
   const [sasCode, setSasCode] = useState<string | null>(null);
   const [verifySynced, setVerifySynced] = useState(false);
   const [manualSasEnabled, setManualSasEnabled] = useState(appConfig.manualSasEnabled);
-  const [messages, setMessages] = useState<ChatItem[]>([]);
+  const [messages, setMessages] = useState<ChatItem[]>(initialRestore.messages);
   const [lastError, setLastError] = useState<AppError | null>(null);
   const [lastSaveResult, setLastSaveResult] = useState<SaveResultNotice | null>(null);
   const [inAppPendingSecret, setInAppPendingSecret] = useState(false);
-  const [resumedPairedSession, setResumedPairedSession] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(initialRestore.restoring);
+  const [resumedPairedSession, setResumedPairedSession] = useState(initialRestore.wasPaired);
 
   const { acquire: acquireWakeLock, release: releaseWakeLock } = useWakeLock();
   const sessionRef = useRef<RoomSession | null>(null);
   const transferRef = useRef<FileTransferEngine | null>(null);
   const identityRef = useRef<DerivedIdentity | null>(null);
-  const entryModeRef = useRef<"creator" | "joiner">("creator");
+  const entryModeRef = useRef<"creator" | "joiner">(initialRestore.entryMode);
+  const roomCreatedAtRef = useRef<number | null>(initialRestore.roomCreatedAt);
+  const messagesRef = useRef<ChatItem[]>(initialRestore.messages);
+  messagesRef.current = messages;
+  const pendingRestoredOffersRef = useRef<FileMetaPayload[]>(initialRestore.offeredFiles);
+  const pendingAutoResumeRef = useRef<Set<string>>(new Set(initialRestore.autoResumeFileIds));
   const leftViaPageHideRef = useRef(false);
-  const initialSecretRef = useRef<Uint8Array | null>(null);
-  const initialSecretReadRef = useRef(false);
+
+  const persistSnapshot = useCallback(() => {
+    const currentIdentity = identityRef.current;
+    const createdAt = roomCreatedAtRef.current;
+    if (!currentIdentity || !createdAt) return;
+    if (!sessionRef.current?.isReconnectEnabled()) return;
+    saveSessionSnapshot({
+      secretCode: currentIdentity.secretCode,
+      roomCreatedAt: createdAt,
+      messages: messagesRef.current,
+      offeredFiles: transferRef.current?.getOfferedFiles() ?? [],
+      autoResumeFileIds: collectAutoResumeFileIds(
+        messagesRef.current,
+        transferRef.current?.getActiveReceiveFileIds() ?? [],
+        pendingAutoResumeRef.current,
+      ),
+    });
+  }, []);
 
   const resetSessionToEntry = useCallback((errorCode?: ErrorCode) => {
     clearSessionResume();
+    void clearAllOpfsResumeFiles();
     if (errorCode) {
       setLastError(new AppError(errorCode, false));
     }
     identityRef.current = null;
     entryModeRef.current = "creator";
+    roomCreatedAtRef.current = null;
+    pendingRestoredOffersRef.current = [];
+    pendingAutoResumeRef.current.clear();
     sessionRef.current?.destroy();
     sessionRef.current = null;
     transferRef.current?.resetTransfers();
@@ -90,6 +99,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
     setIdentity(null);
     setRoomCreatedAt(null);
     setEntryMode("creator");
+    setRestoringSession(false);
     setResumedPairedSession(false);
     setMessages([]);
     setSasCode(null);
@@ -107,6 +117,12 @@ export function useOrigoDrop(): UseOrigoDropResult {
         onVerifySyncedChange: setVerifySynced,
         onManualSasChange: setManualSasEnabled,
         onError: setLastError,
+        onTransferSuspend: () => {
+          const pausedIds = transferRef.current?.pauseActiveTransfers() ?? [];
+          for (const id of pausedIds) {
+            pendingAutoResumeRef.current.add(id);
+          }
+        },
         onTransferAbort: () => transferRef.current?.failActiveTransfers(),
         onDissolved: (code) => resetSessionToEntry(code),
         onResumeCredentials: (creds) => {
@@ -118,6 +134,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
               entryMode: entryModeRef.current,
               wasPaired: creds.wasPaired,
             });
+            persistSnapshot();
           } else {
             clearSessionResume();
           }
@@ -153,21 +170,44 @@ export function useOrigoDrop(): UseOrigoDropResult {
       });
     }
     return { session: sessionRef.current, transfer: transferRef.current };
-  }, [acquireWakeLock, releaseWakeLock, resetSessionToEntry]);
+  }, [acquireWakeLock, persistSnapshot, releaseWakeLock, resetSessionToEntry]);
 
   const connectWithIdentity = useCallback(
-    async (derived: DerivedIdentity, resume?: RoomResumeRequest) => {
+    async (
+      derived: DerivedIdentity,
+      resume?: RoomResumeRequest,
+      restoredCreatedAt?: number | null,
+      restoredOffers?: FileMetaPayload[],
+    ) => {
       const { session, transfer } = ensureInstances();
       transfer.resetTransfers();
+      if (resume) {
+        const offers =
+          restoredOffers && restoredOffers.length > 0
+            ? restoredOffers
+            : pendingRestoredOffersRef.current;
+        if (offers.length > 0) {
+          transfer.restoreOfferedFiles(offers);
+        }
+      } else {
+        pendingRestoredOffersRef.current = [];
+        pendingAutoResumeRef.current.clear();
+      }
       leftViaPageHideRef.current = false;
       identityRef.current = derived;
+      const nextCreatedAt =
+        resume && typeof restoredCreatedAt === "number" && Number.isFinite(restoredCreatedAt)
+          ? restoredCreatedAt
+          : Date.now();
+      roomCreatedAtRef.current = nextCreatedAt;
       setLastError(null);
       setSasCode(null);
       setVerifySynced(false);
-      setRoomCreatedAt(Date.now());
+      setRoomCreatedAt(nextCreatedAt);
       setIdentity(derived);
+      setRestoringSession(false);
       const ok = await session.connect(derived, resume);
-      if (!ok) {
+      if (!ok && sessionRef.current === session && identityRef.current === derived) {
         resetSessionToEntry();
       }
     },
@@ -187,9 +227,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
   const joinWithInput = useCallback(
     async (rawInput: string) => {
       const parsed = parseSecretString(rawInput);
-      if (!parsed) {
-        throw new AppError("ERR_INVALID_SECRET", true);
-      }
+      if (!parsed) throw new AppError("ERR_INVALID_SECRET", true);
       clearSessionResume();
       setResumedPairedSession(false);
       const derived = await deriveIdentity(parsed);
@@ -204,9 +242,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
   const continueInAppBrowser = useCallback(async () => {
     setInAppPendingSecret(false);
     const parsed = extractAndScrubFragmentSecret();
-    if (!parsed) {
-      return;
-    }
+    if (!parsed) return;
     clearSessionResume();
     setResumedPairedSession(false);
     const derived = await deriveIdentity(parsed);
@@ -260,6 +296,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
   }, []);
 
   const deleteMessage = useCallback((id: string) => {
+    pendingAutoResumeRef.current.delete(id);
     transferRef.current?.discardFile(id);
     setMessages((prev) => prev.filter((m) => m.id !== id));
   }, []);
@@ -279,90 +316,34 @@ export function useOrigoDrop(): UseOrigoDropResult {
     void transferRef.current?.sendReadAck(ids);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    if (!initialSecretReadRef.current) {
-      initialSecretReadRef.current = true;
-      const hash = window.location.hash;
-      const hasValidHash = hash.length > 1 && parseSecretString(hash.slice(1)) !== null;
-      if (isInAppBrowser() && hasValidHash) {
-        setInAppPendingSecret(true);
-      } else {
-        initialSecretRef.current = extractAndScrubFragmentSecret();
-      }
-    }
-    const existingSecret = initialSecretRef.current;
-    if (existingSecret) {
-      clearSessionResume();
-      entryModeRef.current = "joiner";
-      setEntryMode("joiner");
-      void deriveIdentity(existingSecret)
-        .then((derived) => {
-          if (!active) return;
-          initialSecretRef.current = null;
-          return connectWithIdentity(derived);
-        })
-        .catch((err) => {
-          if (active) setLastError(normalizeError(err));
-        });
-    } else if (!(isInAppBrowser() && window.location.hash.length > 1)) {
-      const storedResume = loadSessionResume();
-      if (storedResume) {
-        const parsed = parseSecretString(storedResume.secretCode);
-        if (parsed) {
-          entryModeRef.current = storedResume.entryMode;
-          setEntryMode(storedResume.entryMode);
-          setResumedPairedSession(storedResume.wasPaired);
-          void deriveIdentity(parsed)
-            .then((derived) => {
-              if (!active) return;
-              return connectWithIdentity(derived, {
-                slot: storedResume.slot,
-                token: storedResume.resumeToken,
-                wasPaired: storedResume.wasPaired,
-              });
-            })
-            .catch(() => {
-              clearSessionResume();
-            });
-        } else {
-          clearSessionResume();
-        }
-      }
-    }
-    const onPageHide = () => {
-      if (identityRef.current) {
-        if (sessionRef.current?.isReconnectEnabled()) {
-          transferRef.current?.resetTransfers();
-          return;
-        }
-        leftViaPageHideRef.current = true;
-        sessionRef.current?.sendLeave();
-        resetSessionToEntry();
-      } else {
-        sessionRef.current?.destroy();
-        transferRef.current?.resetTransfers();
-      }
-    };
-    const onPageShow = (ev: PageTransitionEvent) => {
-      if (leftViaPageHideRef.current || (ev.persisted && identityRef.current)) {
-        leftViaPageHideRef.current = false;
-        resetSessionToEntry("ERR_SESSION_LEFT");
-      }
-    };
-    window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
-      active = false;
-      window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("pageshow", onPageShow);
-      sessionRef.current?.destroy();
-      sessionRef.current = null;
-      transferRef.current?.resetTransfers();
-      transferRef.current?.revokeMediaUrls();
-      transferRef.current = null;
-    };
-  }, [connectWithIdentity, resetSessionToEntry]);
+  useAutoResumeTransfers({
+    identity,
+    roomCreatedAt,
+    roomState,
+    transportState,
+    messages,
+    persistSnapshot,
+    transferRef,
+    pendingAutoResumeRef,
+    setMessages,
+  });
+
+  useSessionBootstrap({
+    sessionRef,
+    transferRef,
+    identityRef,
+    entryModeRef,
+    roomCreatedAtRef,
+    leftViaPageHideRef,
+    setEntryMode,
+    setInAppPendingSecret,
+    setRestoringSession,
+    setResumedPairedSession,
+    setLastError,
+    connectWithIdentity,
+    persistSnapshot,
+    resetSessionToEntry,
+  });
 
   return {
     roomState,
@@ -377,6 +358,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
     lastError,
     lastSaveResult,
     inAppPendingSecret,
+    restoringSession,
     resumedPairedSession,
     createRoom,
     joinWithInput,

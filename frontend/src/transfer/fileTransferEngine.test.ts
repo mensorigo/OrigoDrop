@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SessionCipher } from "@/crypto/cipher";
 import { deriveSessionKeys, generateECDHKeyPair } from "@/crypto/ecdh";
+import { StreamingSha256 } from "@/crypto/sha256";
 import { FileTransferEngine } from "@/transfer/fileTransferEngine";
 import type { TransportChannel } from "@/transport/channel.interface";
 import { FrameType, type ChatItem, type FileChatItem } from "@/types/protocol";
@@ -131,5 +132,66 @@ describe("FileTransferEngine", () => {
     const decodedFrames = await Promise.all(sentFrames.map((f) => cipherB.decryptFrame(f)));
     expect(decodedFrames.filter((d) => d.type === FrameType.FileChunk)).toHaveLength(4);
     expect(decodedFrames.filter((d) => d.type === FrameType.FileComplete)).toHaveLength(1);
+  });
+
+  it("resumes from resumeOffset with seq starting at 0 and includes full-file SHA-256", async () => {
+    const psk = new Uint8Array(32).fill(9);
+    const aliceKp = await generateECDHKeyPair();
+    const bobKp = await generateECDHKeyPair();
+    const keysA = await deriveSessionKeys(aliceKp.keyPair.privateKey, aliceKp.rawPub, bobKp.rawPub, psk);
+    const keysB = await deriveSessionKeys(bobKp.keyPair.privateKey, bobKp.rawPub, aliceKp.rawPub, psk);
+
+    const cipherA = new SessionCipher(keysA.sendKey, keysA.recvKey, keysA.sessionId);
+    const cipherB = new SessionCipher(keysB.sendKey, keysB.recvKey, keysB.sessionId);
+
+    const sentFrames: Uint8Array[] = [];
+    const addedItems: ChatItem[] = [];
+    const updates: Array<{ fileId: string; patch: Partial<FileChatItem> }> = [];
+
+    const engine = new FileTransferEngine({
+      getChannel: () => createMockChannel((f) => sentFrames.push(f), 1024),
+      getCipher: () => cipherA,
+      acquireWakeLock: async () => {},
+      releaseWakeLock: async () => {},
+      onChatItemAdd: (item) => addedItems.push(item),
+      onFileItemUpdate: (fileId, patch) => updates.push({ fileId, patch }),
+      onMessagesRead: () => {},
+      onTransferBytes: () => {},
+      onSaveResult: () => {},
+      onError: () => {},
+    });
+
+    const data = new Uint8Array(4096);
+    for (let i = 0; i < data.length; i++) data[i] = i % 251;
+    const hasher = new StreamingSha256();
+    hasher.update(data);
+    const expectedSha = hasher.digestHex();
+    const file = new File([data], "resume.bin", { type: "application/octet-stream" });
+    await engine.sendFile(file);
+
+    const fileItem = addedItems[0] as FileChatItem;
+    const fileIdBytes = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) {
+      fileIdBytes[i] = parseInt(fileItem.fileId.slice(i * 2, i * 2 + 2), 16);
+    }
+
+    const acceptBytes = new TextEncoder().encode(
+      JSON.stringify({ fileId: fileItem.fileId, resumeOffset: 2048 }),
+    );
+    await engine.handlePayloadFrame(FrameType.FileAccept, 0, fileIdBytes, acceptBytes);
+    await vi.waitFor(() => {
+      expect(updates.some((u) => u.patch.status === "completed")).toBe(true);
+    });
+
+    const decodedFrames = await Promise.all(sentFrames.map((f) => cipherB.decryptFrame(f)));
+    const chunkFrames = decodedFrames.filter((d) => d.type === FrameType.FileChunk);
+    expect(chunkFrames).toHaveLength(2);
+    expect(chunkFrames.map((c) => c.seq)).toEqual([0, 1]);
+
+    const completeFrame = decodedFrames.find((d) => d.type === FrameType.FileComplete);
+    expect(completeFrame).toBeDefined();
+    const completePayload = JSON.parse(new TextDecoder().decode(completeFrame!.plaintext));
+    expect(completePayload.totalBytes).toBe(4096);
+    expect(completePayload.sha256).toBe(expectedSha);
   });
 });

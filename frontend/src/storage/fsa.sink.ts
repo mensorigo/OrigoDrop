@@ -22,6 +22,7 @@ export class FileSystemAccessSink implements FileSink {
   private constructor(
     private readonly writable: FileSystemWritableFileStream,
     readonly savedName: string,
+    private readonly cleanupDir?: FileSystemDirectoryHandle,
   ) {
     this.writer = new OrderedChunkWriter(async (chunk) => {
       await this.writable.write(chunk as Uint8Array<ArrayBuffer>);
@@ -60,7 +61,7 @@ export class FileSystemAccessSink implements FileSink {
     usedNames?.add(finalName.toLowerCase());
     const handle = await dir.getFileHandle(finalName, { create: true });
     const writable = await handle.createWritable();
-    return new FileSystemAccessSink(writable, finalName);
+    return new FileSystemAccessSink(writable, finalName, dir);
   }
 
   async writeChunk(seq: number, data: Uint8Array): Promise<void> {
@@ -78,6 +79,13 @@ export class FileSystemAccessSink implements FileSink {
 
   async abort(): Promise<void> {
     this.writer.clear();
-    await this.writable.abort();
+    try {
+      await this.writable.abort();
+    } catch {}
+    if (this.cleanupDir) {
+      try {
+        await this.cleanupDir.removeEntry(this.savedName);
+      } catch {}
+    }
   }
 }

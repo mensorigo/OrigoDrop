@@ -1,6 +1,6 @@
 import gsap from "gsap";
 import { AlertCircle, Loader2, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CreatorWaitingCard } from "@/components/room/CreatorWaitingCard";
 import { JoinerVerifyCard } from "@/components/room/JoinerVerifyCard";
@@ -57,7 +57,7 @@ export function WaitingRoomView({
   const isVerified = verificationPhase === "verified" || verificationPhase === "exiting";
   const isExiting = verificationPhase === "exiting";
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AppFooter } from "@/components/layout/AppFooter";
@@ -10,9 +10,10 @@ import { SpatialDotGrid } from "@/components/layout/SpatialDotGrid";
 import { ToastHost } from "@/components/layout/ToastHost";
 import { NoticeBanner } from "@/components/ui/notice-banner";
 import { appConfig } from "@/config/app.config";
-import { installGlobalErrorHandlers, normalizeError } from "@/errors/appError";
+import { normalizeError } from "@/errors/appError";
 import { logger } from "@/logger/logger";
 import { AnnouncementHost } from "@/features/announcements";
+import { useAppToasts } from "@/hooks/useAppToasts";
 import { useOrigoDrop } from "@/hooks/useOrigoDrop";
 import { useRoomFlow } from "@/hooks/useRoomFlow";
 import { useSiteStats } from "@/hooks/useSiteStats";
@@ -48,6 +49,7 @@ export function App() {
     lastError,
     lastSaveResult,
     inAppPendingSecret,
+    restoringSession,
     resumedPairedSession,
     createRoom,
     joinWithInput,
@@ -89,10 +91,10 @@ export function App() {
   });
 
   useEffect(() => {
-    if (flowView === "lobby") {
+    if (flowView === "lobby" || (restoringSession && resumedPairedSession)) {
       void loadRoomStage();
     }
-  }, [flowView]);
+  }, [flowView, restoringSession, resumedPairedSession]);
 
   useEffect(() => {
     const onScroll = () => {
@@ -103,62 +105,12 @@ export function App() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
     localStorage.setItem("origodrop_theme", darkMode ? "dark" : "light");
   }, [darkMode]);
 
-  useEffect(() => {
-    return installGlobalErrorHandlers((err) => {
-      toast.error(t(`errors.${err.code}`, { defaultValue: t("errors.ERR_UNKNOWN") }));
-    });
-  }, [t]);
-
-  useEffect(() => {
-    if (lastError) {
-      logger.error("session error", { code: lastError.code, detail: lastError.causeDetail });
-      toast.error(t(`errors.${lastError.code}`, { defaultValue: t("errors.ERR_UNKNOWN") }));
-    }
-  }, [lastError, t]);
-
-  useEffect(() => {
-    if (!lastSaveResult) return;
-    if (lastSaveResult.succeeded === 0) {
-      toast.error(t("chat.saveFailed", { failed: lastSaveResult.failed }));
-      return;
-    }
-    if (lastSaveResult.failed > 0) {
-      if (lastSaveResult.location) {
-        toast.warning(
-          t("chat.savePartialDir", {
-            succeeded: lastSaveResult.succeeded,
-            total: lastSaveResult.total,
-            location: lastSaveResult.location,
-          }),
-        );
-      } else {
-        toast.warning(
-          t("chat.savePartialDefault", {
-            succeeded: lastSaveResult.succeeded,
-            total: lastSaveResult.total,
-          }),
-        );
-      }
-      return;
-    }
-    if (lastSaveResult.location && lastSaveResult.isDirectory) {
-      toast.success(
-        t("chat.saveSuccessDir", {
-          count: lastSaveResult.succeeded,
-          location: lastSaveResult.location,
-        }),
-      );
-    } else if (lastSaveResult.location) {
-      toast.success(t("chat.saveSuccessFile", { location: lastSaveResult.location }));
-    } else {
-      toast.success(t("chat.saveSuccessDefault", { count: lastSaveResult.succeeded }));
-    }
-  }, [lastSaveResult, t]);
+  useAppToasts(lastError, lastSaveResult);
 
   const openSubView = (view: AppSubView) => {
     setSubView(view);
@@ -185,7 +137,9 @@ export function App() {
     }
   };
 
-  const isRoomStage = subView === "none" && Boolean(identity) && flowView === "room";
+  const isRoomStage =
+    subView === "none" &&
+    ((Boolean(identity) && flowView === "room") || (restoringSession && resumedPairedSession));
 
   return (
     <ErrorBoundary fallbackTitle={t("errors.ERR_INTERNAL")}>
@@ -224,6 +178,8 @@ export function App() {
           <main className={isRoomStage ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"}>
             {inAppPendingSecret && !identity ? (
               <InAppBrowserGate onContinue={() => wrapAction(continueInAppBrowser)} />
+            ) : restoringSession && !identity ? (
+              <ViewSkeleton />
             ) : subView === "about" ? (
               <Suspense fallback={<ViewSkeleton />}>
                 <AboutView
@@ -264,6 +220,7 @@ export function App() {
                   transportState={transportState}
                   sasCode={sasCode}
                   createdAt={roomCreatedAt}
+                  skipEntrance={resumedPairedSession}
                   onLeave={leaveRoom}
                   ready={roomState === "ready"}
                   messages={messages}
