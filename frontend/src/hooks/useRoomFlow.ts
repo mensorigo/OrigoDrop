@@ -25,6 +25,7 @@ export interface UseRoomFlowParams {
   roomState: RoomState;
   verifySynced: boolean;
   manualSasEnabled?: boolean;
+  initialEnteredRoom?: boolean;
   hasMessages: boolean;
   onSignalVerifyReady: () => void;
   onHandshakeTimeout: () => void;
@@ -42,6 +43,7 @@ export function useRoomFlow({
   roomState,
   verifySynced,
   manualSasEnabled = false,
+  initialEnteredRoom = false,
   hasMessages,
   onSignalVerifyReady,
   onHandshakeTimeout,
@@ -63,14 +65,15 @@ export function useRoomFlow({
   }, []);
 
   useEffect(() => {
-    enteredRoomRef.current = false;
+    const autoEnter = Boolean(hasIdentity && initialEnteredRoom);
+    enteredRoomRef.current = autoEnter;
     reverifyPendingRef.current = false;
     verifyingStartedAtRef.current = null;
     verifiedStartedAtRef.current = null;
     sentVerifyReadyRef.current = false;
-    setEnteredRoom(false);
+    setEnteredRoom(autoEnter);
     setVerificationPhase("connecting");
-  }, [hasIdentity, roomId]);
+  }, [hasIdentity, roomId, initialEnteredRoom]);
 
   useEffect(() => {
     if (!hasIdentity) {
@@ -87,7 +90,10 @@ export function useRoomFlow({
     if (
       hasMessages ||
       (enteredRoomRef.current &&
-        (roomState === "reconnecting" || roomState === "negotiating_key" || roomState === "ready"))
+        (roomState === "joining" ||
+          roomState === "reconnecting" ||
+          roomState === "negotiating_key" ||
+          roomState === "ready"))
     ) {
       enteredRoomRef.current = true;
       setEnteredRoom(true);

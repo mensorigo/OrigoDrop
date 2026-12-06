@@ -34,6 +34,7 @@ export interface UseOrigoDropResult {
   lastError: AppError | null;
   lastSaveResult: SaveResultNotice | null;
   inAppPendingSecret: boolean;
+  resumedPairedSession: boolean;
   createRoom: () => Promise<void>;
   joinWithInput: (rawInput: string) => Promise<void>;
   continueInAppBrowser: () => Promise<void>;
@@ -63,6 +64,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
   const [lastError, setLastError] = useState<AppError | null>(null);
   const [lastSaveResult, setLastSaveResult] = useState<SaveResultNotice | null>(null);
   const [inAppPendingSecret, setInAppPendingSecret] = useState(false);
+  const [resumedPairedSession, setResumedPairedSession] = useState(false);
 
   const { acquire: acquireWakeLock, release: releaseWakeLock } = useWakeLock();
   const sessionRef = useRef<RoomSession | null>(null);
@@ -88,6 +90,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
     setIdentity(null);
     setRoomCreatedAt(null);
     setEntryMode("creator");
+    setResumedPairedSession(false);
     setMessages([]);
     setSasCode(null);
     setVerifySynced(false);
@@ -173,6 +176,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
 
   const createRoom = useCallback(async () => {
     clearSessionResume();
+    setResumedPairedSession(false);
     const derived = await deriveIdentity(generateSecretBytes());
     entryModeRef.current = "creator";
     setEntryMode("creator");
@@ -187,6 +191,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
         throw new AppError("ERR_INVALID_SECRET", true);
       }
       clearSessionResume();
+      setResumedPairedSession(false);
       const derived = await deriveIdentity(parsed);
       entryModeRef.current = "joiner";
       setEntryMode("joiner");
@@ -203,6 +208,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
       return;
     }
     clearSessionResume();
+    setResumedPairedSession(false);
     const derived = await deriveIdentity(parsed);
     entryModeRef.current = "joiner";
     setEntryMode("joiner");
@@ -218,6 +224,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
 
   const kickAndReset = useCallback(async () => {
     clearSessionResume();
+    setResumedPairedSession(false);
     sessionRef.current?.sendKickReset();
     const derived = await deriveIdentity(generateSecretBytes());
     entryModeRef.current = "creator";
@@ -305,6 +312,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
         if (parsed) {
           entryModeRef.current = storedResume.entryMode;
           setEntryMode(storedResume.entryMode);
+          setResumedPairedSession(storedResume.wasPaired);
           void deriveIdentity(parsed)
             .then((derived) => {
               if (!active) return;
@@ -369,6 +377,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
     lastError,
     lastSaveResult,
     inAppPendingSecret,
+    resumedPairedSession,
     createRoom,
     joinWithInput,
     continueInAppBrowser,
