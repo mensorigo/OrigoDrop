@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { appConfig } from "@/config/app.config";
+import { uiConfig } from "@/config/ui.config";
 import { useSidebarMorph } from "@/hooks/useSidebarMorph";
 import { formatBytes } from "@/lib/format";
 import type { ChatItem, RoomState, TransportState } from "@/types/protocol";
@@ -20,7 +21,7 @@ export interface RoomSidebarProps {
   onLeave: () => void;
 }
 
-const METRICS_TICK_MS = 1000;
+const METRICS_TICK_MS = uiConfig.metricsTickMs;
 
 const COMPACT_TRANSPORT_KEY: Record<TransportState, string> = {
   p2p_connected: "room.compactP2p",

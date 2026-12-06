@@ -1,10 +1,9 @@
 import { appConfig } from "@/config/app.config";
+import { transportConfig } from "@/config/transport.config";
 import { AppError } from "@/errors/appError";
 import { logger } from "@/logger/logger";
 import type { TransportChannel } from "@/transport/channel.interface";
 import type { EncSignalPayload } from "@/types/protocol";
-
-const ICE_RESTART_ANSWER_TIMEOUT_MS = 10_000;
 
 export interface WebRTCChannelCallbacks {
   onEncryptedSignal: (signal: EncSignalPayload) => Promise<void>;
@@ -36,10 +35,14 @@ export class WebRTCChannel implements TransportChannel {
 
     this.pc.onicecandidate = (event) => {
       if (event.candidate) {
-        void this.callbacks.onEncryptedSignal({
-          kind: "ice",
-          candidate: event.candidate.toJSON(),
-        });
+        void this.callbacks
+          .onEncryptedSignal({
+            kind: "ice",
+            candidate: event.candidate.toJSON(),
+          })
+          .catch((err) => {
+            logger.debug("send ice candidate failed", { err });
+          });
       }
     };
 
@@ -109,7 +112,16 @@ export class WebRTCChannel implements TransportChannel {
     this.clearRestartRollbackTimer();
     const offer = await this.pc.createOffer({ iceRestart: true });
     await this.pc.setLocalDescription(offer);
-    await this.callbacks.onEncryptedSignal({ kind: "offer", sdp: offer });
+    try {
+      await this.callbacks.onEncryptedSignal({ kind: "offer", sdp: offer });
+    } catch (err) {
+      if (!this.closed && this.pc.signalingState === "have-local-offer") {
+        await this.pc.setLocalDescription({ type: "rollback" }).catch((rbErr) => {
+          logger.warn("ice restart rollback failed", { err: rbErr });
+        });
+      }
+      throw err;
+    }
     this.restartRollbackTimer = setTimeout(() => {
       this.restartRollbackTimer = null;
       if (!this.closed && this.pc.signalingState === "have-local-offer") {
@@ -118,7 +130,7 @@ export class WebRTCChannel implements TransportChannel {
           logger.warn("ice restart rollback failed", { err });
         });
       }
-    }, ICE_RESTART_ANSWER_TIMEOUT_MS);
+    }, transportConfig.iceRestartAnswerTimeoutMs);
     return true;
   }
 
@@ -136,6 +148,10 @@ export class WebRTCChannel implements TransportChannel {
       return;
     }
     if (signal.kind === "answer") {
+      if (this.pc.signalingState !== "have-local-offer") {
+        logger.debug("ignoring stale answer", { state: this.pc.signalingState });
+        return;
+      }
       this.clearRestartRollbackTimer();
       await this.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
       this.remoteDescSet = true;
@@ -179,15 +195,27 @@ export class WebRTCChannel implements TransportChannel {
           reject(new AppError("ERR_NETWORK_FAILED", true));
           return;
         }
+        let settled = false;
         const onLow = (): void => {
+          if (settled) return;
+          settled = true;
           cleanup();
           resolve();
         };
         const onClose = (): void => {
+          if (settled) return;
+          settled = true;
           cleanup();
           reject(new AppError("ERR_NETWORK_FAILED", true));
         };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new AppError("ERR_CONN_INTERRUPTED", true, "DataChannel buffer drain timeout"));
+        }, transportConfig.bufferDrainTimeoutMs);
         const cleanup = (): void => {
+          clearTimeout(timer);
           dc.removeEventListener("bufferedamountlow", onLow);
           dc.removeEventListener("close", onClose);
         };
@@ -262,7 +290,11 @@ export class WebRTCChannel implements TransportChannel {
     const queued = this.pendingCandidates;
     this.pendingCandidates = [];
     for (const c of queued) {
-      await this.pc.addIceCandidate(new RTCIceCandidate(c));
+      try {
+        await this.pc.addIceCandidate(new RTCIceCandidate(c));
+      } catch (err) {
+        logger.debug("ignoring failed queued ice candidate", { err });
+      }
     }
   }
 }

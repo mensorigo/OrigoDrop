@@ -1,8 +1,9 @@
 import { Check, CheckCheck, CheckSquare, Download, Play, Square } from "lucide-react";
-import { memo, useRef, type MouseEvent, type TouchEvent } from "react";
+import { memo, useEffect, useRef, type MouseEvent, type TouchEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Progress } from "@/components/ui/progress";
 import { appConfig } from "@/config/app.config";
+import { uiConfig } from "@/config/ui.config";
 import { formatBytes } from "@/lib/format";
 import type { ChatItem } from "@/types/protocol";
 
@@ -19,7 +20,7 @@ export interface MessageBubbleProps {
 const URL_SPLIT_REGEX = /(https?:\/\/[^\s<>"']+)/g;
 const URL_MATCH_REGEX = /^https?:\/\/[^\s<>"']+$/;
 const ARCHIVE_EXT_RE = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|lz|lz4|cab|iso)$/i;
-const LONG_PRESS_MS = 450;
+const LONG_PRESS_MS = uiConfig.longPressMs;
 
 function getFileIconSrc(filename: string): string {
   return ARCHIVE_EXT_RE.test(filename.trim()) ? "/icons/package.svg" : "/icons/Document.svg";
@@ -108,6 +109,15 @@ export const MessageBubble = memo(function MessageBubble({
     }
     touchOriginRef.current = null;
   };
+
+  useEffect(() => {
+    return () => {
+      if (pressTimerRef.current !== null) {
+        clearTimeout(pressTimerRef.current);
+        pressTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleContextMenu = (e: MouseEvent<HTMLDivElement>) => {
     e.preventDefault();

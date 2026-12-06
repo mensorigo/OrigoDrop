@@ -98,6 +98,9 @@ func (s *Store) Add(title, message, level string, ttl time.Duration) (Notice, er
 	nowMs := nowTime.UnixMilli()
 	s.pruneExpiredLocked(nowMs)
 
+	prevNextID := s.nextID
+	prevNotices := append([]Notice(nil), s.notices...)
+
 	item := Notice{
 		ID:        s.nextID,
 		Title:     title,
@@ -112,6 +115,10 @@ func (s *Store) Add(title, message, level string, ttl time.Duration) (Notice, er
 		s.notices = s.notices[len(s.notices)-MaxNotices:]
 	}
 	err := s.persistLocked()
+	if err != nil {
+		s.nextID = prevNextID
+		s.notices = prevNotices
+	}
 	s.mu.Unlock()
 	return item, err
 }

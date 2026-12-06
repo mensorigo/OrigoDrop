@@ -1,14 +1,10 @@
 import { appConfig } from "@/config/app.config";
+import { transportConfig } from "@/config/transport.config";
 import { logger } from "@/logger/logger";
 import type { TransportChannel } from "@/transport/channel.interface";
 import { WebRTCChannel } from "@/transport/webrtc.channel";
 import { WSSRelayChannel } from "@/transport/wss.channel";
 import type { EncSignalPayload, TransportState } from "@/types/protocol";
-
-const ICE_RESTART_DEBOUNCE_MS = 2000;
-const ICE_RESTART_COOLDOWN_MS = 15_000;
-const ICE_STABLE_RESET_MS = 10_000;
-const MAX_ICE_RESTARTS = 3;
 
 interface NetworkInfoLike {
   addEventListener?: (type: "change", listener: () => void) => void;
@@ -37,6 +33,7 @@ export class TransportCoordinator {
   constructor(
     private readonly relayEnabled: boolean,
     private readonly callbacks: CoordinatorCallbacks,
+    private readonly iceRestartEnabled = appConfig.iceRestartEnabled,
   ) {}
 
   start(ws: WebSocket, iceServers: RTCIceServer[], isInitiator: boolean): void {
@@ -68,14 +65,14 @@ export class TransportCoordinator {
       },
       onIceDisconnected: () => {
         this.clearIceStableTimer();
-        this.scheduleIceRestart(ICE_RESTART_DEBOUNCE_MS);
+        this.scheduleIceRestart(transportConfig.iceRestartDebounceMs);
       },
       onIceFailed: () => {
         this.clearIceStableTimer();
         if (this.state === "p2p_connected") {
           this.degradeToRelayOrDisconnect();
         }
-        this.scheduleIceRestart(ICE_RESTART_DEBOUNCE_MS);
+        this.scheduleIceRestart(transportConfig.iceRestartDebounceMs);
       },
       onIceConnected: () => {
         this.clearIceRestartTimer();
@@ -88,7 +85,7 @@ export class TransportCoordinator {
             this.iceStableTimer = null;
             this.iceRestartCount = 0;
             this.lastIceRestartAt = 0;
-          }, ICE_STABLE_RESET_MS);
+          }, transportConfig.iceStableResetMs);
         }
       },
     });
@@ -107,7 +104,9 @@ export class TransportCoordinator {
     this.attachNetworkListeners();
 
     if (isInitiator) {
-      void this.p2p.startOffer();
+      void this.p2p.startOffer().catch((err) => {
+        logger.warn("start offer failed", { err });
+      });
     }
   }
 
@@ -153,7 +152,7 @@ export class TransportCoordinator {
   }
 
   private scheduleIceRestart(delayMs: number): void {
-    if (!this.isInitiator || !this.p2p || !this.p2p.canRestartIce()) {
+    if (!this.iceRestartEnabled || !this.isInitiator || !this.p2p || !this.p2p.canRestartIce()) {
       return;
     }
     if (!this.relay?.isOpen()) {
@@ -161,26 +160,27 @@ export class TransportCoordinator {
     }
     if (
       this.iceRestartInFlight ||
-      this.iceRestartCount >= MAX_ICE_RESTARTS ||
+      this.iceRestartCount >= transportConfig.maxIceRestarts ||
       this.iceRestartTimer !== null
     ) {
       return;
     }
     const elapsedSinceLast = Date.now() - this.lastIceRestartAt;
     const waitMs =
-      this.lastIceRestartAt > 0 && elapsedSinceLast < ICE_RESTART_COOLDOWN_MS
-        ? Math.max(delayMs, ICE_RESTART_COOLDOWN_MS - elapsedSinceLast)
+      this.lastIceRestartAt > 0 && elapsedSinceLast < transportConfig.iceRestartCooldownMs
+        ? Math.max(delayMs, transportConfig.iceRestartCooldownMs - elapsedSinceLast)
         : delayMs;
 
     this.iceRestartTimer = setTimeout(() => {
       this.iceRestartTimer = null;
       if (
+        !this.iceRestartEnabled ||
         !this.isInitiator ||
         !this.p2p ||
         !this.p2p.canRestartIce() ||
         !this.relay?.isOpen() ||
         this.iceRestartInFlight ||
-        this.iceRestartCount >= MAX_ICE_RESTARTS
+        this.iceRestartCount >= transportConfig.maxIceRestarts
       ) {
         return;
       }
@@ -209,7 +209,7 @@ export class TransportCoordinator {
     if (typeof window === "undefined") return;
     const onNetworkChange = () => {
       if (this.relay?.isOpen() && this.p2p?.canRestartIce()) {
-        this.scheduleIceRestart(ICE_RESTART_DEBOUNCE_MS);
+        this.scheduleIceRestart(transportConfig.iceRestartDebounceMs);
       }
     };
     this.networkChangeHandler = onNetworkChange;

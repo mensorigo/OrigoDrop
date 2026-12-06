@@ -5,29 +5,46 @@ export function useWakeLock(): {
   release: () => Promise<void>;
 } {
   const sentinelRef = useRef<WakeLockSentinel | null>(null);
+  const activeRef = useRef(false);
 
-  const acquire = useCallback(async () => {
+  const requestLock = useCallback(async () => {
     try {
-      if ("wakeLock" in navigator && !sentinelRef.current) {
-        sentinelRef.current = await navigator.wakeLock.request("screen");
-      }
+      if (!("wakeLock" in navigator)) return;
+      if (sentinelRef.current && !sentinelRef.current.released) return;
+      sentinelRef.current = await navigator.wakeLock.request("screen");
     } catch {}
   }, []);
 
+  const acquire = useCallback(async () => {
+    activeRef.current = true;
+    await requestLock();
+  }, [requestLock]);
+
   const release = useCallback(async () => {
+    activeRef.current = false;
     try {
       if (sentinelRef.current) {
-        await sentinelRef.current.release();
+        const current = sentinelRef.current;
         sentinelRef.current = null;
+        if (!current.released) {
+          await current.release();
+        }
       }
     } catch {}
   }, []);
 
   useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && activeRef.current) {
+        void requestLock();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       void release();
     };
-  }, [release]);
+  }, [release, requestLock]);
 
   return { acquire, release };
 }

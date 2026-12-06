@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  decodeCrockford88,
-  encodeCrockford88,
+  decodeCrockford128,
+  encodeCrockford128,
   formatSecretInput,
   inspectSecretInput,
   parseSecretString,
@@ -17,18 +17,24 @@ import { EcdhHandshake } from "@/crypto/ecdhHandshake";
 import { FrameType } from "@/types/protocol";
 
 describe("Secret encoding invariants", () => {
-  it("round-trips 11 random bytes through unified 20-char Crockford Base32", () => {
-    const raw = new Uint8Array(11);
+  it("round-trips 16 random bytes through unified 28-char Crockford Base32 with 2-char check", () => {
+    const raw = new Uint8Array(16);
     crypto.getRandomValues(raw);
 
-    const crock = encodeCrockford88(raw);
-    expect(crock.replace(/-/g, "")).toHaveLength(20);
-    expect(crock).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/);
-    expect(decodeCrockford88(crock)).toEqual(raw);
+    const crock = encodeCrockford128(raw);
+    expect(crock.replace(/-/g, "")).toHaveLength(28);
+    expect(crock).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){6}$/);
+    expect(decodeCrockford128(crock)).toEqual(raw);
     expect(parseSecretString(`https://example.com/#${crock}`)).toEqual(raw);
 
     const mutated = crock.slice(0, -1) + (crock.endsWith("0") ? "1" : "0");
-    expect(decodeCrockford88(mutated)).toBeNull();
+    expect(decodeCrockford128(mutated)).toBeNull();
+
+    const flat = crock.replace(/-/g, "");
+    const swapped = flat[1] + flat[0] + flat.slice(2);
+    if (swapped !== flat) {
+      expect(decodeCrockford128(swapped)).toBeNull();
+    }
 
     expect(inspectSecretInput("")).toEqual({ status: "empty" });
     expect(inspectSecretInput(`https://example.com/#${crock}`)).toEqual({ status: "valid", kind: "url" });
@@ -36,7 +42,7 @@ describe("Secret encoding invariants", () => {
     expect(inspectSecretInput(mutated)).toEqual({ status: "invalid" });
     expect(inspectSecretInput(crock.slice(0, 8))).toEqual({ status: "incomplete", length: 7 });
 
-    const flatLower = crock.replace(/-/g, "").toLowerCase();
+    const flatLower = flat.toLowerCase();
     expect(formatSecretInput(flatLower, "")).toBe(crock);
     expect(formatSecretInput("7xk9", "7xk")).toBe("7XK9-");
     expect(formatSecretInput("7XK9", "7XK9-")).toBe("7XK9");

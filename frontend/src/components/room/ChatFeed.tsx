@@ -127,10 +127,10 @@ export function ChatFeed({
     if (batchAccepting || selectedReceivableFiles.length === 0) return;
     setBatchAccepting(true);
     const orderedFileIds = selectedReceivableFiles.map((f) => f.fileId);
-    setSelectedIds([]);
-    setSelectMode(false);
     try {
       await onAcceptFiles(orderedFileIds);
+      setSelectedIds([]);
+      setSelectMode(false);
     } finally {
       setBatchAccepting(false);
     }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { uiConfig } from "@/config/ui.config";
 import {
   fetchNoticesSince,
   readLastNoticeId,
@@ -6,8 +7,8 @@ import {
   type RemoteNotice,
 } from "@/features/announcements/noticeClient";
 
-const MAX_VISIBLE_NOTICES = 3;
-const DEFAULT_POLL_INTERVAL_MS = 60_000;
+const MAX_VISIBLE_NOTICES = uiConfig.maxVisibleNotices;
+const DEFAULT_POLL_INTERVAL_MS = uiConfig.noticePollIntervalMs;
 
 export function useRemoteNotices(pollIntervalMs = DEFAULT_POLL_INTERVAL_MS) {
   const [notices, setNotices] = useState<RemoteNotice[]>([]);

@@ -1,4 +1,5 @@
 import { appConfig } from "@/config/app.config";
+import { transferConfig } from "@/config/transfer.config";
 import { toHex } from "@/crypto/derive";
 import { AppError } from "@/errors/appError";
 import { MemoryBlobSink } from "@/storage/blob.sink";
@@ -47,6 +48,7 @@ interface ActiveRecvFile {
   lastProgress: number;
   addedMemoryBytes: number;
   batch: SaveBatchTracker;
+  stallTimer: ReturnType<typeof setTimeout> | null;
 }
 
 export interface FileReceiverDeps {
@@ -77,6 +79,7 @@ export class FileReceiver {
   reset(): void {
     this.offeredFiles.clear();
     for (const recv of this.activeRecvFiles.values()) {
+      this.clearStallTimer(recv);
       void recv.sink.abort();
     }
     this.activeRecvFiles.clear();
@@ -85,6 +88,7 @@ export class FileReceiver {
 
   failAllActive(): void {
     for (const [fileId, recv] of this.activeRecvFiles.entries()) {
+      this.clearStallTimer(recv);
       void recv.sink.abort();
       this.deps.onFileItemUpdate(fileId, { status: "failed" });
     }
@@ -225,6 +229,7 @@ export class FileReceiver {
       throw err;
     }
     recv.receivedBytes += plaintext.byteLength;
+    this.armStallTimer(fileIdHex, recv);
 
     const written = recv.sink.bytesWritten();
     const progress = recv.meta.size > 0 ? Math.round((written / recv.meta.size) * 100) : 100;
@@ -250,7 +255,7 @@ export class FileReceiver {
 
     let savedOk = false;
     try {
-      if (recv.sink.bytesWritten() !== comp.totalBytes) {
+      if (comp.totalBytes !== recv.meta.size || recv.sink.bytesWritten() !== recv.meta.size) {
         await recv.sink.abort();
         this.deps.onFileItemUpdate(comp.fileId, { status: "failed" });
       } else {
@@ -262,6 +267,7 @@ export class FileReceiver {
       this.deps.onFileItemUpdate(comp.fileId, { status: "failed" });
       throw err;
     } finally {
+      this.clearStallTimer(recv);
       this.sessionMemUsed = Math.max(0, this.sessionMemUsed - recv.addedMemoryBytes);
       this.activeRecvFiles.delete(comp.fileId);
       this.offeredFiles.delete(comp.fileId);
@@ -296,7 +302,7 @@ export class FileReceiver {
   ): Promise<void> {
     const fileIdBytes = hexToBytes(meta.fileId);
     this.sessionMemUsed += addedMemoryBytes;
-    this.activeRecvFiles.set(meta.fileId, {
+    const recv: ActiveRecvFile = {
       meta,
       sink,
       receivedBytes: 0,
@@ -304,12 +310,15 @@ export class FileReceiver {
       lastProgress: 0,
       addedMemoryBytes,
       batch,
-    });
+      stallTimer: null,
+    };
+    this.activeRecvFiles.set(meta.fileId, recv);
     this.deps.onFileItemUpdate(meta.fileId, { progress: 0, status: "transferring" });
     try {
       await this.deps.sendControlFrame(FrameType.FileAccept, fileIdBytes, {
         fileId: meta.fileId,
       } satisfies FileAcceptPayload);
+      this.armStallTimer(meta.fileId, recv);
     } catch (err) {
       await this.cleanupRecv(meta.fileId, true);
       this.deps.onFileItemUpdate(meta.fileId, { status: "offered" });
@@ -336,9 +345,33 @@ export class FileReceiver {
     }
   }
 
+  private armStallTimer(fileIdHex: string, recv: ActiveRecvFile): void {
+    this.clearStallTimer(recv);
+    recv.stallTimer = setTimeout(() => {
+      recv.stallTimer = null;
+      void this.handleStallTimeout(fileIdHex);
+    }, transferConfig.recvStallTimeoutMs);
+  }
+
+  private clearStallTimer(recv: ActiveRecvFile): void {
+    if (recv.stallTimer !== null) {
+      clearTimeout(recv.stallTimer);
+      recv.stallTimer = null;
+    }
+  }
+
+  private async handleStallTimeout(fileIdHex: string): Promise<void> {
+    const recv = this.activeRecvFiles.get(fileIdHex);
+    if (!recv) return;
+    await this.cleanupRecv(fileIdHex, true);
+    this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
+    this.recordBatchOutcome(recv.batch, false);
+  }
+
   private async cleanupRecv(fileIdHex: string, abortSink: boolean): Promise<void> {
     const recv = this.activeRecvFiles.get(fileIdHex);
     if (!recv) return;
+    this.clearStallTimer(recv);
     this.activeRecvFiles.delete(fileIdHex);
     this.sessionMemUsed = Math.max(0, this.sessionMemUsed - recv.addedMemoryBytes);
     if (abortSink) {

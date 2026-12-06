@@ -1,4 +1,5 @@
 import { appConfig } from "@/config/app.config";
+import { transferConfig } from "@/config/transfer.config";
 import { SessionCipher, ZERO_FILE_ID } from "@/crypto/cipher";
 import { toHex } from "@/crypto/derive";
 import { AppError, normalizeError } from "@/errors/appError";
@@ -24,13 +25,25 @@ export type { SaveResultNotice } from "@/transfer/fileReceiver";
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
-const CREDIT_WAIT_TIMEOUT_MS = 15_000;
+
+function parseJsonRecord(plaintext: Uint8Array): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(TEXT_DECODER.decode(plaintext));
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 interface ActiveSendFile {
   file: File;
   fileIdBytes: Uint8Array;
   fileIdHex: string;
   credits: CreditWindow;
+  pumping: boolean;
 }
 
 export interface FileTransferEngineDeps {
@@ -100,6 +113,9 @@ export class FileTransferEngine {
   async sendText(text: string): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return;
+    if (trimmed.length > transferConfig.maxTextChars) {
+      throw new AppError("ERR_FRAME_TOO_LARGE", true);
+    }
     const id = crypto.randomUUID();
     await this.sendControlFrame(FrameType.Text, ZERO_FILE_ID, {
       id,
@@ -147,6 +163,7 @@ export class FileTransferEngine {
       fileIdBytes,
       fileIdHex,
       credits: new CreditWindow(appConfig.recvWindowBytes),
+      pumping: false,
     });
 
     const meta: FileMetaPayload = {
@@ -214,12 +231,18 @@ export class FileTransferEngine {
   ): Promise<void> {
     switch (type) {
       case FrameType.Text: {
-        const payload = JSON.parse(TEXT_DECODER.decode(plaintext)) as TextPayload;
+        const obj = parseJsonRecord(plaintext);
+        if (!obj || typeof obj.text !== "string") break;
+        const payload = obj as unknown as TextPayload;
+        const safeText =
+          payload.text.length > transferConfig.maxTextChars
+            ? payload.text.slice(0, transferConfig.maxTextChars)
+            : payload.text;
         this.deps.onChatItemAdd({
-          id: payload.id ?? crypto.randomUUID(),
+          id: typeof payload.id === "string" && payload.id ? payload.id : crypto.randomUUID(),
           sender: "peer",
           kind: "text",
-          text: payload.text,
+          text: safeText,
           timestamp: Date.now(),
           read: false,
         });
@@ -234,12 +257,22 @@ export class FileTransferEngine {
         break;
       }
       case FrameType.FileMeta: {
-        const meta = JSON.parse(TEXT_DECODER.decode(plaintext)) as FileMetaPayload;
-        this.receiver.handleOfferMeta(meta);
+        const obj = parseJsonRecord(plaintext);
+        if (
+          !obj ||
+          typeof obj.fileId !== "string" ||
+          typeof obj.name !== "string" ||
+          typeof obj.size !== "number"
+        ) {
+          break;
+        }
+        this.receiver.handleOfferMeta(obj as unknown as FileMetaPayload);
         break;
       }
       case FrameType.FileAccept: {
-        const accept = JSON.parse(TEXT_DECODER.decode(plaintext)) as FileAcceptPayload;
+        const obj = parseJsonRecord(plaintext);
+        if (!obj || typeof obj.fileId !== "string") break;
+        const accept = obj as unknown as FileAcceptPayload;
         void this.pumpFileChunks(accept.fileId);
         break;
       }
@@ -247,20 +280,26 @@ export class FileTransferEngine {
         await this.receiver.handleChunk(seq, fileIdBytes, plaintext);
         break;
       case FrameType.CreditAck: {
-        const ack = JSON.parse(TEXT_DECODER.decode(plaintext)) as CreditAckPayload;
+        const obj = parseJsonRecord(plaintext);
+        if (!obj || typeof obj.fileId !== "string" || typeof obj.creditBytes !== "number") break;
+        const ack = obj as unknown as CreditAckPayload;
         const sendEntry = this.activeSendFiles.get(ack.fileId);
         sendEntry?.credits.grant(ack.creditBytes);
         break;
       }
       case FrameType.FileComplete: {
-        const comp = JSON.parse(TEXT_DECODER.decode(plaintext)) as FileCompletePayload;
-        await this.receiver.handleComplete(comp);
+        const obj = parseJsonRecord(plaintext);
+        if (!obj || typeof obj.fileId !== "string" || typeof obj.totalBytes !== "number") break;
+        await this.receiver.handleComplete(obj as unknown as FileCompletePayload);
         break;
       }
       case FrameType.ReadAck: {
-        const ack = JSON.parse(TEXT_DECODER.decode(plaintext)) as ReadAckPayload;
-        if (Array.isArray(ack.ids) && ack.ids.length > 0) {
-          this.deps.onMessagesRead(ack.ids);
+        const obj = parseJsonRecord(plaintext);
+        if (!obj || !Array.isArray(obj.ids)) break;
+        const ack = obj as unknown as ReadAckPayload;
+        const validIds = ack.ids.filter((id): id is string => typeof id === "string");
+        if (validIds.length > 0) {
+          this.deps.onMessagesRead(validIds);
         }
         break;
       }
@@ -287,7 +326,8 @@ export class FileTransferEngine {
     const entry = this.activeSendFiles.get(fileIdHex);
     const cipher = this.deps.getCipher();
     const pinnedCh = this.deps.getChannel();
-    if (!entry || !cipher || !pinnedCh || !pinnedCh.isOpen()) return;
+    if (!entry || entry.pumping || !cipher || !pinnedCh || !pinnedCh.isOpen()) return;
+    entry.pumping = true;
 
     this.activeSendCount += 1;
     if (this.activeSendCount === 1) {
@@ -306,7 +346,7 @@ export class FileTransferEngine {
         if (!pinnedCh.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
 
         const needed = Math.min(chunkSize, entry.file.size - offset);
-        await entry.credits.waitFor(needed, CREDIT_WAIT_TIMEOUT_MS);
+        await entry.credits.waitFor(needed, transferConfig.creditWaitTimeoutMs);
         if (entry.credits.isAborted) return;
         if (!pinnedCh.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
 

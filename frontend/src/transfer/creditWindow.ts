@@ -1,12 +1,21 @@
+import { transferConfig } from "@/config/transfer.config";
 import { AppError } from "@/errors/appError";
 
 export class CreditWindow {
   private balance: number;
+  private readonly maxBalance: number;
   private waiters: Array<() => void> = [];
   private aborted = false;
 
-  constructor(initialBytes: number) {
+  constructor(initialBytes: number, maxBalanceBytes?: number) {
     this.balance = initialBytes;
+    if (maxBalanceBytes && maxBalanceBytes > 0) {
+      this.maxBalance = maxBalanceBytes;
+    } else if (initialBytes > 0) {
+      this.maxBalance = initialBytes;
+    } else {
+      this.maxBalance = transferConfig.defaultMaxCreditBytes;
+    }
   }
 
   get available(): number {
@@ -19,7 +28,7 @@ export class CreditWindow {
 
   grant(bytes: number): void {
     if (!Number.isFinite(bytes) || bytes <= 0) return;
-    this.balance += bytes;
+    this.balance = Math.min(this.balance + bytes, this.maxBalance);
     this.wakeAll();
   }
 

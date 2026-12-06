@@ -1,0 +1,33 @@
+import { envNumber } from "@/config/env";
+
+export interface TransferConfig {
+  readonly creditWaitTimeoutMs: number;
+  readonly recvStallTimeoutMs: number;
+  readonly maxTextChars: number;
+  readonly defaultMaxCreditBytes: number;
+  readonly maxPendingChunkBytes: number;
+  readonly maxDuplicateFileSuffix: number;
+  readonly downloadUrlRevokeMs: number;
+  readonly swReadyTimeoutMs: number;
+  readonly swIframeCleanupMs: number;
+  readonly maxThumbDim: number;
+  readonly maxThumbDataUrlLen: number;
+  readonly maxImageThumbSourceBytes: number;
+  readonly thumbExtractTimeoutMs: number;
+}
+
+export const transferConfig: TransferConfig = {
+  creditWaitTimeoutMs: envNumber("VITE_CREDIT_WAIT_TIMEOUT_MS", 15_000),
+  recvStallTimeoutMs: envNumber("VITE_RECV_STALL_TIMEOUT_MS", 20_000),
+  maxTextChars: envNumber("VITE_MAX_TEXT_CHARS", 16_000),
+  defaultMaxCreditBytes: envNumber("VITE_DEFAULT_MAX_CREDIT_BYTES", 8 * 1024 * 1024),
+  maxPendingChunkBytes: envNumber("VITE_MAX_PENDING_CHUNK_BYTES", 16 * 1024 * 1024),
+  maxDuplicateFileSuffix: envNumber("VITE_MAX_DUPLICATE_FILE_SUFFIX", 9999),
+  downloadUrlRevokeMs: envNumber("VITE_DOWNLOAD_URL_REVOKE_MS", 15_000),
+  swReadyTimeoutMs: envNumber("VITE_SW_READY_TIMEOUT_MS", 5000),
+  swIframeCleanupMs: envNumber("VITE_SW_IFRAME_CLEANUP_MS", 2000),
+  maxThumbDim: envNumber("VITE_MAX_THUMB_DIM", 360),
+  maxThumbDataUrlLen: envNumber("VITE_MAX_THUMB_DATA_URL_LEN", 48_000),
+  maxImageThumbSourceBytes: envNumber("VITE_MAX_IMAGE_THUMB_SOURCE_BYTES", 50 * 1024 * 1024),
+  thumbExtractTimeoutMs: envNumber("VITE_THUMB_EXTRACT_TIMEOUT_MS", 4000),
+};

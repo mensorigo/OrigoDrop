@@ -1,8 +1,7 @@
+import { transferConfig } from "@/config/transfer.config";
 import { isAllowedRasterMime } from "@/lib/media";
 
 export { isAllowedRasterMime };
-
-const DOWNLOAD_URL_REVOKE_MS = 15_000;
 
 export interface RawImageUrls {
   previewUrl: string;
@@ -63,5 +62,5 @@ export function triggerOctetStreamDownload(chunks: Uint8Array[], filename: strin
   document.body.removeChild(link);
   setTimeout(() => {
     URL.revokeObjectURL(url);
-  }, DOWNLOAD_URL_REVOKE_MS);
+  }, transferConfig.downloadUrlRevokeMs);
 }

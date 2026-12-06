@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        VITE_APP_VERSION: "${VITE_APP_VERSION:-v1.2.7}"
+        VITE_APP_VERSION: "${VITE_APP_VERSION:-v1.2.8}"
         VITE_GITHUB_URL: "${VITE_GITHUB_URL:-https://github.com/mensorigo/OrigoDrop}"
         VITE_FEEDBACK_URL: "${VITE_FEEDBACK_URL:-https://github.com/mensorigo/OrigoDrop/issues}"
     container_name: origodrop
@@ -12,11 +12,16 @@ services:
     stop_grace_period: 5m
     ports:
       - "${HOST_PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
     environment:
       SERVER_ADDR: "${SERVER_ADDR:-:8080}"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-https://your-domain.example}"
       TRUSTED_PROXIES: "${TRUSTED_PROXIES:-127.0.0.1/32,::1/128}"
       ENABLE_RELAY: "${ENABLE_RELAY:-true}"
+      ENABLE_RECONNECT: "${ENABLE_RECONNECT:-true}"
+      ENABLE_ICE_RESTART: "${ENABLE_ICE_RESTART:-true}"
       DRAIN_TIMEOUT: "${DRAIN_TIMEOUT:-5m}"
       STATIC_DIR: "${STATIC_DIR:-}"
       STATS_FILE: "${STATS_FILE:-/app/data/stats.json}"

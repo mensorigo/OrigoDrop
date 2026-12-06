@@ -1,11 +1,11 @@
 import { AppError } from "@/errors/appError";
-import { encodeCrockford88, parseSecretString } from "@/crypto/crockford";
+import { encodeCrockford128, parseSecretString } from "@/crypto/crockford";
 import type { DerivedIdentity } from "@/types/identity";
 
 const TEXT_ENCODER = new TextEncoder();
 
 export function generateSecretBytes(): Uint8Array {
-  const buf = new Uint8Array(11);
+  const buf = new Uint8Array(16);
   crypto.getRandomValues(buf);
   return buf;
 }
@@ -54,7 +54,7 @@ export async function deriveIdentity(secretBytes: Uint8Array): Promise<DerivedId
 
   return {
     secretBytes,
-    secretCode: encodeCrockford88(secretBytes),
+    secretCode: encodeCrockford128(secretBytes),
     roomId: toHex(roomBytes),
     psk,
   };

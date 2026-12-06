@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { uiConfig } from "@/config/ui.config";
 
 export interface SiteStats {
   visits: number;
@@ -8,7 +9,7 @@ export interface SiteStats {
 }
 
 const STATS_UPDATED_EVENT = "origodrop:stats-updated";
-const STATS_POLL_INTERVAL_MS = 15_000;
+const STATS_POLL_INTERVAL_MS = uiConfig.statsPollIntervalMs;
 let visitReported = false;
 
 function parseStatsPayload(raw: unknown): SiteStats | null {

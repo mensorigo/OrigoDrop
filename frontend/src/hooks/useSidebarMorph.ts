@@ -36,10 +36,11 @@ export function useSidebarMorph(collapsed: boolean) {
     const parsedRadius = parseFloat(elStyle.borderTopLeftRadius);
     const chevronRot = Number(gsap.getProperty(chevron, "rotation")) || 0;
     const bodyY = Number(gsap.getProperty(body, "y")) || 0;
+    const fallbackRadius = collapsed ? 20 : 24;
     prevRef.current = {
       w: el.offsetWidth,
       h: el.offsetHeight,
-      radius: Number.isFinite(parsedRadius) ? parsedRadius : collapsed ? 20 : 24,
+      radius: Number.isFinite(parsedRadius) ? parsedRadius : fallbackRadius,
       headerH: header.offsetHeight,
       metaW: meta.offsetWidth,
       metaOpacity: parseFloat(getComputedStyle(meta).opacity) || 0,
@@ -190,6 +191,11 @@ export function useSidebarMorph(collapsed: boolean) {
         0.07,
       );
     }
+
+    return () => {
+      tlRef.current?.kill();
+      tlRef.current = null;
+    };
   }, [collapsed]);
 
   return {

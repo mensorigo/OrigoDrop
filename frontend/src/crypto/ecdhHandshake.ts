@@ -29,6 +29,10 @@ export class EcdhHandshake {
     return this.cipher;
   }
 
+  isConfirmed(): boolean {
+    return this.macConfirmed;
+  }
+
   async begin(sendPub: (pubBase64: string) => void): Promise<void> {
     const kp = await this.getOrInitPair();
     if (!this.pubSent) {

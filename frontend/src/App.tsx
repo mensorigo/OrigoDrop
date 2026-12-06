@@ -5,6 +5,7 @@ import { AppFooter } from "@/components/layout/AppFooter";
 import { AppHeader, type AppSubView } from "@/components/layout/AppHeader";
 import { ErrorBoundary } from "@/components/layout/ErrorBoundary";
 import { ExternalLinkDialog } from "@/components/layout/ExternalLinkDialog";
+import { InAppBrowserGate } from "@/components/layout/InAppBrowserGate";
 import { SpatialDotGrid } from "@/components/layout/SpatialDotGrid";
 import { ToastHost } from "@/components/layout/ToastHost";
 import { NoticeBanner } from "@/components/ui/notice-banner";
@@ -15,6 +16,7 @@ import { AnnouncementHost } from "@/features/announcements";
 import { useOrigoDrop } from "@/hooks/useOrigoDrop";
 import { useRoomFlow } from "@/hooks/useRoomFlow";
 import { useSiteStats } from "@/hooks/useSiteStats";
+import { isInAppBrowser } from "@/lib/browser";
 import { EntryView } from "@/views/EntryView";
 import { WaitingRoomView } from "@/views/WaitingRoomView";
 
@@ -31,10 +33,6 @@ function ViewSkeleton() {
   );
 }
 
-function isInAppBrowser(): boolean {
-  return /MicroMessenger|QQ\/|DingTalk|WeCom|AlipayClient/i.test(navigator.userAgent);
-}
-
 export function App() {
   const { t, i18n } = useTranslation();
   const {
@@ -48,8 +46,10 @@ export function App() {
     messages,
     lastError,
     lastSaveResult,
+    inAppPendingSecret,
     createRoom,
     joinWithInput,
+    continueInAppBrowser,
     leaveRoom,
     kickAndReset,
     signalVerifyReady,
@@ -208,7 +208,7 @@ export function App() {
               : "relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-4 sm:px-6"
           }
         >
-          {isInAppBrowser() && (
+          {isInAppBrowser() && !inAppPendingSecret && (
             <NoticeBanner
               variant="warning"
               title={t("notice.wechatGuideTitle")}
@@ -218,7 +218,9 @@ export function App() {
           )}
 
           <main className={isRoomStage ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"}>
-            {subView === "about" ? (
+            {inAppPendingSecret && !identity ? (
+              <InAppBrowserGate onContinue={() => wrapAction(continueInAppBrowser)} />
+            ) : subView === "about" ? (
               <Suspense fallback={<ViewSkeleton />}>
                 <AboutView
                   inActiveRoom={Boolean(identity)}

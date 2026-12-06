@@ -1,3 +1,5 @@
+import { appConfig } from "@/config/app.config";
+import { transportConfig } from "@/config/transport.config";
 import { normalizeError } from "@/errors/appError";
 import type { ErrorCode } from "@/types/error";
 import type { IncomingSignalEnvelope, OutgoingSignalEnvelope } from "@/types/protocol";
@@ -7,6 +9,7 @@ export interface RuntimeTransportConfig {
   relayEnabled: boolean;
   reconnectEnabled: boolean;
   reconnectGraceMs: number;
+  iceRestartEnabled: boolean;
 }
 
 export interface RoomSignalResume {
@@ -29,15 +32,6 @@ const CLOSE_REASON_CODES: Record<number, ErrorCode> = {
   4025: "ERR_CONN_INTERRUPTED",
 };
 
-const FALLBACK_ICE_SERVERS: RTCIceServer[] = [
-  { urls: "stun:stun.miwifi.com:3478" },
-  { urls: "stun:stun.chat.bilibili.com:3478" },
-  { urls: "stun:stun.cloudflare.com:3478" },
-  { urls: "stun:stun.l.google.com:19302" },
-];
-const ICE_FETCH_TIMEOUT_MS = 2500;
-const JOIN_TIMEOUT_MS = 8000;
-
 export function resolveCloseErrorCode(ev: CloseEvent): ErrorCode | null {
   if (CLOSE_REASON_CODES[ev.code]) {
     return CLOSE_REASON_CODES[ev.code];
@@ -58,7 +52,7 @@ export async function fetchRuntimeTransportConfig(
   const iceCtrl = new AbortController();
   const onAbort = () => iceCtrl.abort();
   parentSignal.addEventListener("abort", onAbort);
-  const timer = setTimeout(() => iceCtrl.abort(), ICE_FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => iceCtrl.abort(), transportConfig.iceFetchTimeoutMs);
   try {
     const res = await fetch("/api/ice-servers", { signal: iceCtrl.signal });
     if (res.ok) {
@@ -67,12 +61,14 @@ export async function fetchRuntimeTransportConfig(
         relayEnabled: boolean;
         reconnectEnabled?: boolean;
         reconnectGraceMs?: number;
+        iceRestartEnabled?: boolean;
       };
       return {
         iceServers: json.iceServers,
         relayEnabled: json.relayEnabled,
         reconnectEnabled: Boolean(json.reconnectEnabled),
         reconnectGraceMs: json.reconnectGraceMs ?? 0,
+        iceRestartEnabled: json.iceRestartEnabled ?? true,
       };
     }
   } catch {
@@ -82,10 +78,11 @@ export async function fetchRuntimeTransportConfig(
     parentSignal.removeEventListener("abort", onAbort);
   }
   return {
-    iceServers: FALLBACK_ICE_SERVERS,
+    iceServers: [...transportConfig.fallbackIceServers],
     relayEnabled: true,
-    reconnectEnabled: false,
-    reconnectGraceMs: 0,
+    reconnectEnabled: appConfig.reconnectEnabled,
+    reconnectGraceMs: transportConfig.fallbackReconnectGraceMs,
+    iceRestartEnabled: appConfig.iceRestartEnabled,
   };
 }
 
@@ -125,7 +122,7 @@ export class RoomSignalClient {
         if (!signal.aborted) {
           callbacks.onJoinTimeout();
         }
-      }, JOIN_TIMEOUT_MS);
+      }, transportConfig.joinTimeoutMs);
     }
 
     ws.onmessage = (event) => {

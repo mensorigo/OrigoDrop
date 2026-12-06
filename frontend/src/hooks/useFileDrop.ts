@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 
 export function useFileDrop(
   enabled: boolean,
@@ -6,6 +6,13 @@ export function useFileDrop(
 ) {
   const [dragging, setDragging] = useState(false);
   const depthRef = useRef(0);
+
+  useEffect(() => {
+    if (!enabled) {
+      depthRef.current = 0;
+      setDragging(false);
+    }
+  }, [enabled]);
 
   const onDragEnter = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();

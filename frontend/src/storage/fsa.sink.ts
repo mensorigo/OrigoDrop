@@ -1,7 +1,20 @@
+import { transferConfig } from "@/config/transfer.config";
 import { AppError } from "@/errors/appError";
 import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { sanitizeFilename } from "@/storage/sanitize";
 import type { FileSink, SavePickerWindow } from "@/storage/sink.interface";
+
+async function fileExistsInDirectory(
+  dir: FileSystemDirectoryHandle,
+  name: string,
+): Promise<boolean> {
+  try {
+    await dir.getFileHandle(name, { create: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export class FileSystemAccessSink implements FileSink {
   private readonly writer: OrderedChunkWriter;
@@ -31,18 +44,20 @@ export class FileSystemAccessSink implements FileSink {
     usedNames?: Set<string>,
   ): Promise<FileSystemAccessSink> {
     const baseName = sanitizeFilename(suggestedName);
+    const dotIdx = baseName.lastIndexOf(".");
+    const stem = dotIdx > 0 ? baseName.slice(0, dotIdx) : baseName;
+    const ext = dotIdx > 0 ? baseName.slice(dotIdx) : "";
     let finalName = baseName;
-    if (usedNames) {
-      const dotIdx = baseName.lastIndexOf(".");
-      const stem = dotIdx > 0 ? baseName.slice(0, dotIdx) : baseName;
-      const ext = dotIdx > 0 ? baseName.slice(dotIdx) : "";
-      let counter = 1;
-      while (usedNames.has(finalName.toLowerCase())) {
-        finalName = `${stem} (${counter})${ext}`;
-        counter += 1;
+    let counter = 1;
+    while (counter <= transferConfig.maxDuplicateFileSuffix) {
+      const takenInBatch = usedNames?.has(finalName.toLowerCase()) ?? false;
+      if (!takenInBatch && !(await fileExistsInDirectory(dir, finalName))) {
+        break;
       }
-      usedNames.add(finalName.toLowerCase());
+      finalName = `${stem} (${counter})${ext}`;
+      counter += 1;
     }
+    usedNames?.add(finalName.toLowerCase());
     const handle = await dir.getFileHandle(finalName, { create: true });
     const writable = await handle.createWritable();
     return new FileSystemAccessSink(writable, finalName);

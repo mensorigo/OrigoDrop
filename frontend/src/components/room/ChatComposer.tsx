@@ -51,14 +51,16 @@ export function ChatComposer({
     setSending(true);
     const val = text;
     const filesToSend = pendingFiles.map((item) => item.file);
-    setText("");
-    onClearPendingFiles();
     try {
       if (val.trim().length > 0) {
         await onSendText(val);
+        setText("");
       }
-      for (const file of filesToSend) {
-        await onSendFile(file);
+      if (filesToSend.length > 0) {
+        for (const file of filesToSend) {
+          await onSendFile(file);
+        }
+        onClearPendingFiles();
       }
     } finally {
       setSending(false);

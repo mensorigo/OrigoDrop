@@ -25,6 +25,12 @@ import {
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
 
+export interface RoomResumeRequest {
+  slot: "host" | "guest";
+  token: string;
+  wasPaired: boolean;
+}
+
 export interface RoomSessionCallbacks {
   onRoomStateChange: (next: RoomState) => void;
   onTransportStateChange: (next: TransportState) => void;
@@ -33,6 +39,9 @@ export interface RoomSessionCallbacks {
   onError: (err: AppError) => void;
   onTransferAbort?: () => void;
   onDissolved: (code: ErrorCode) => void;
+  onResumeCredentials?: (
+    creds: { slot: "host" | "guest"; resumeToken: string; wasPaired: boolean } | null,
+  ) => void;
   onAppFrame: (
     type: FrameType,
     seq: number,
@@ -52,6 +61,7 @@ export class RoomSession {
   private resumeToken: string | null = null;
   private iceServers: RTCIceServer[] = [];
   private relayEnabled = true;
+  private iceRestartEnabled = appConfig.iceRestartEnabled;
   private roomState: RoomState = "idle";
   private joinedReceived = false;
   private wasPairedSession = false;
@@ -80,12 +90,17 @@ export class RoomSession {
     return this.coordinator?.isP2PActive() ?? false;
   }
 
+  isReconnectEnabled(): boolean {
+    return this.reconnect.isEnabled();
+  }
+
   signalVerifyReady(): void {
     this.signalClient.sendEnvelope({ v: 1, type: "verify_ready" });
   }
 
   sendLeave(): void {
     this.reconnect.markIntentionalClose();
+    this.callbacks.onResumeCredentials?.(null);
     this.signalClient.sendEnvelope({ v: 1, type: "leave_room" });
   }
 
@@ -115,7 +130,7 @@ export class RoomSession {
     this.roomState = "idle";
   }
 
-  async connect(derived: DerivedIdentity): Promise<void> {
+  async connect(derived: DerivedIdentity, resume?: RoomResumeRequest): Promise<boolean> {
     this.destroy();
     const abortCtrl = new AbortController();
     this.abortCtrl = abortCtrl;
@@ -125,16 +140,31 @@ export class RoomSession {
 
     this.setRoomState("joining");
     const runtimeCfg = await fetchRuntimeTransportConfig(signal);
-    if (signal.aborted) return;
+    if (signal.aborted) return false;
 
     this.iceServers = runtimeCfg.iceServers;
     this.relayEnabled = runtimeCfg.relayEnabled;
+    this.iceRestartEnabled = appConfig.iceRestartEnabled && runtimeCfg.iceRestartEnabled;
     this.reconnect.configure({
       enabled: appConfig.reconnectEnabled && runtimeCfg.reconnectEnabled,
       graceMs: runtimeCfg.reconnectGraceMs,
     });
 
+    if (resume) {
+      if (!this.reconnect.isEnabled()) {
+        this.callbacks.onResumeCredentials?.(null);
+        this.destroy();
+        return false;
+      }
+      this.slot = resume.slot;
+      this.resumeToken = resume.token;
+      this.wasPairedSession = resume.wasPaired;
+      this.openSocket(true);
+      return true;
+    }
+
     this.openSocket(false);
+    return true;
   }
 
   private openSocket(isResume: boolean): void {
@@ -189,8 +219,19 @@ export class RoomSession {
         this.resumeToken = msg.resumeToken ?? null;
         if (msg.peerCount === 2) {
           this.wasPairedSession = true;
+        }
+        if (this.reconnect.isEnabled() && this.slot && this.resumeToken) {
+          this.callbacks.onResumeCredentials?.({
+            slot: this.slot,
+            resumeToken: this.resumeToken,
+            wasPaired: this.wasPairedSession,
+          });
+        } else {
+          this.callbacks.onResumeCredentials?.(null);
+        }
+        if (msg.peerCount === 2) {
           await this.beginHandshake();
-        } else if (msg.restored) {
+        } else if (msg.restored && this.wasPairedSession) {
           this.setRoomState("reconnecting");
         } else {
           this.setRoomState("waiting_peer");
@@ -198,6 +239,13 @@ export class RoomSession {
         break;
       case "peer_joined":
         this.wasPairedSession = true;
+        if (this.reconnect.isEnabled() && this.slot && this.resumeToken) {
+          this.callbacks.onResumeCredentials?.({
+            slot: this.slot,
+            resumeToken: this.resumeToken,
+            wasPaired: true,
+          });
+        }
         if (msg.restored) {
           this.stopCoordinator();
           this.handshake?.reset();
@@ -285,37 +333,54 @@ export class RoomSession {
     const ws = this.signalClient.socket();
     if (!ws || !this.getCipher()) return;
     let hadActiveTransport = false;
-    const coord = new TransportCoordinator(this.relayEnabled, {
-      onStateChange: (next) => {
-        this.callbacks.onTransportStateChange(next);
-        if (next === "p2p_connected" || next === "relay_connected") {
-          hadActiveTransport = true;
-          return;
-        }
-        if (
-          next === "disconnected" &&
-          hadActiveTransport &&
-          this.coordinator === coord &&
-          this.wasPairedSession &&
-          this.roomState === "ready"
-        ) {
-          this.callbacks.onDissolved("ERR_ROOM_DISSOLVED");
-        }
+    const coord = new TransportCoordinator(
+      this.relayEnabled,
+      {
+        onStateChange: (next) => {
+          this.callbacks.onTransportStateChange(next);
+          if (next === "p2p_connected" || next === "relay_connected") {
+            hadActiveTransport = true;
+            return;
+          }
+          if (
+            next === "disconnected" &&
+            hadActiveTransport &&
+            this.coordinator === coord &&
+            this.wasPairedSession &&
+            this.roomState === "ready"
+          ) {
+            if (ws.readyState !== WebSocket.OPEN) {
+              this.suspendActiveTransport();
+              const scheduled = this.reconnect.schedule(
+                () => this.openSocket(true),
+                () => this.callbacks.onDissolved("ERR_CONN_INTERRUPTED"),
+              );
+              if (scheduled) {
+                this.setRoomState("reconnecting");
+                return;
+              }
+              this.callbacks.onDissolved("ERR_CONN_INTERRUPTED");
+              return;
+            }
+            this.callbacks.onDissolved("ERR_ROOM_DISSOLVED");
+          }
+        },
+        onEncryptedSignal: async (sig) => {
+          const cipher = this.getCipher();
+          if (!cipher || ws.readyState !== WebSocket.OPEN) return;
+          const raw = TEXT_ENCODER.encode(JSON.stringify(sig));
+          const frame = await cipher.encryptFrame(FrameType.EncSignal, 0, 0, ZERO_FILE_ID, raw);
+          this.signalClient.sendEnvelope({ v: 1, type: "enc_signal", frame: encodeBase64(frame) });
+        },
+        onBinaryFrame: (frame) => {
+          this.signalClient.enqueue(
+            () => this.handleIncomingBinary(frame),
+            (err) => this.callbacks.onError(err),
+          );
+        },
       },
-      onEncryptedSignal: async (sig) => {
-        const cipher = this.getCipher();
-        if (!cipher || ws.readyState !== WebSocket.OPEN) return;
-        const raw = TEXT_ENCODER.encode(JSON.stringify(sig));
-        const frame = await cipher.encryptFrame(FrameType.EncSignal, 0, 0, ZERO_FILE_ID, raw);
-        this.signalClient.sendEnvelope({ v: 1, type: "enc_signal", frame: encodeBase64(frame) });
-      },
-      onBinaryFrame: (frame) => {
-        this.signalClient.enqueue(
-          () => this.handleIncomingBinary(frame),
-          (err) => this.callbacks.onError(err),
-        );
-      },
-    });
+      this.iceRestartEnabled,
+    );
     this.coordinator = coord;
     coord.start(ws, this.iceServers, isInitiator);
   }
@@ -325,10 +390,12 @@ export class RoomSession {
     if (!cipher) return;
     const decoded = await cipher.decryptFrame(rawFrame);
     if (decoded.type === FrameType.EncSignal) {
+      if (!this.handshake?.isConfirmed()) return;
       const sig = JSON.parse(TEXT_DECODER.decode(decoded.plaintext)) as EncSignalPayload;
       await this.coordinator?.handleRemoteSignal(sig);
       return;
     }
+    if (!this.handshake?.isConfirmed()) return;
     await this.callbacks.onAppFrame(decoded.type, decoded.seq, decoded.fileId, decoded.plaintext);
   }
 

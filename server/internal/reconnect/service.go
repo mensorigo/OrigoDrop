@@ -65,7 +65,9 @@ func (s *memoryService) GracePeriod() time.Duration {
 
 func (s *memoryService) NewToken() string {
 	buf := make([]byte, 16)
-	_, _ = rand.Read(buf)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
 	return hex.EncodeToString(buf)
 }
 

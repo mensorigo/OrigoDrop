@@ -8,10 +8,24 @@ export async function decodeInlineImage(plaintext: Uint8Array): Promise<{
   urls?: { previewUrl: string; downloadUrl: string };
   chatItem: ChatItem;
 }> {
+  if (plaintext.byteLength < 4) {
+    throw new AppError("ERR_STORAGE_FAILED", true, "Invalid inline image frame");
+  }
   const view = new DataView(plaintext.buffer, plaintext.byteOffset, plaintext.byteLength);
   const headerLen = view.getUint32(0, false);
-  const headerJson = TEXT_DECODER.decode(plaintext.subarray(4, 4 + headerLen));
-  const header = JSON.parse(headerJson) as ImageHeaderPayload;
+  if (headerLen === 0 || headerLen > plaintext.byteLength - 4) {
+    throw new AppError("ERR_STORAGE_FAILED", true, "Invalid inline image header length");
+  }
+  let header: ImageHeaderPayload;
+  try {
+    const headerJson = TEXT_DECODER.decode(plaintext.subarray(4, 4 + headerLen));
+    header = JSON.parse(headerJson) as ImageHeaderPayload;
+  } catch (err) {
+    throw new AppError("ERR_STORAGE_FAILED", true, err);
+  }
+  if (!header || typeof header.name !== "string" || typeof header.mime !== "string") {
+    throw new AppError("ERR_STORAGE_FAILED", true, "Malformed inline image header");
+  }
   const imgBytes = plaintext.subarray(4 + headerLen);
   const safeName = sanitizeFilename(header.name);
 

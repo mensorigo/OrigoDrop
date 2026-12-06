@@ -61,4 +61,11 @@ describe("CreditWindow", () => {
     await waiting;
     expect(win.isAborted).toBe(true);
   });
+
+  it("caps balance at maxBalance when peer sends excessive credit grants", () => {
+    const win = new CreditWindow(1024);
+    win.consume(512);
+    win.grant(Number.MAX_SAFE_INTEGER);
+    expect(win.available).toBe(1024);
+  });
 });

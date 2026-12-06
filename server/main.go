@@ -43,34 +43,37 @@ func main() {
 	limiter := middleware.NewIPRateLimiter(cfg.RateLimit)
 	limiter.StartGC(bgCtx, cfg.RateLimit.CleanupInterval)
 	readLimiterCfg := cfg.RateLimit
-	if readLimiterCfg.RequestsPerMinute < 120 {
-		readLimiterCfg.RequestsPerMinute = 120
+	if readLimiterCfg.RequestsPerMinute < cfg.RateLimit.ReadRequestsPerMinute {
+		readLimiterCfg.RequestsPerMinute = cfg.RateLimit.ReadRequestsPerMinute
 	}
-	if readLimiterCfg.Burst < 40 {
-		readLimiterCfg.Burst = 40
+	if readLimiterCfg.Burst < cfg.RateLimit.ReadBurst {
+		readLimiterCfg.Burst = cfg.RateLimit.ReadBurst
 	}
 	readLimiter := middleware.NewIPRateLimiter(readLimiterCfg)
 	readLimiter.StartGC(bgCtx, readLimiterCfg.CleanupInterval)
 
 	iceLimiterCfg := cfg.RateLimit
-	iceLimiterCfg.RequestsPerMinute = 10
-	iceLimiterCfg.Burst = 5
+	iceLimiterCfg.RequestsPerMinute = cfg.RateLimit.ICERequestsPerMinute
+	iceLimiterCfg.Burst = cfg.RateLimit.ICEBurst
 	iceLimiter := middleware.NewIPRateLimiter(iceLimiterCfg)
 	iceLimiter.StartGC(bgCtx, iceLimiterCfg.CleanupInterval)
 
+	for _, invalidProxy := range cfg.Server.InvalidTrustedProxies {
+		log.Warn("invalid TRUSTED_PROXIES entry ignored", "entry", invalidProxy)
+	}
 	for _, warn := range handler.ValidateICEConfig(cfg.Server.STUNServers, cfg.TURN) {
 		log.Warn(warn)
 	}
 
 	reconnectSvc := reconnect.NewService(cfg.Room.ReconnectEnabled, cfg.Room.GracePeriod)
 	roomMgr := room.NewManagerWithReconnect(cfg.Room, cfg.Relay.RoomMaxFramesSec, log, reconnectSvc)
-	roomMgr.StartGC(bgCtx, 5*time.Second)
+	roomMgr.StartGC(bgCtx, cfg.Server.RoomGCInterval)
 
 	statStore, err := stats.NewStoreWithFile(cfg.Server.StatsFile)
 	if err != nil {
 		log.Warn("failed to load stats file, starting from zero", "path", cfg.Server.StatsFile, "err", err)
 	}
-	statStore.StartAutoSave(bgCtx, 5*time.Second, func(saveErr error) {
+	statStore.StartAutoSave(bgCtx, cfg.Server.StatsAutoSaveInterval, func(saveErr error) {
 		log.Warn("failed to persist stats", "err", saveErr)
 	})
 	noticeStore, err := notice.NewStore(cfg.Server.NoticesFile)
@@ -89,6 +92,7 @@ func main() {
 		cfg.Relay.Enabled,
 		reconnectSvc.Enabled(),
 		reconnectSvc.GracePeriod().Milliseconds(),
+		cfg.Room.ICERestartEnabled,
 	)))
 	mux.Handle("GET /api/stats", readLimiter.Middleware(extractor)(handler.GetStats(statStore, roomMgr)))
 	mux.Handle("POST /api/stats/visit", limiter.Middleware(extractor)(handler.RecordVisitStat(statStore, roomMgr)))
@@ -110,7 +114,8 @@ func main() {
 	srv := &http.Server{
 		Addr:              cfg.Server.Addr,
 		Handler:           rootHandler,
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: cfg.Server.ReadHeaderTimeout,
+		IdleTimeout:       cfg.Server.IdleTimeout,
 	}
 
 	go func() {

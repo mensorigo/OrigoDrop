@@ -118,7 +118,12 @@ export function WaitingRoomView({
     }
   };
 
-  const statusBadgeVariant = isBroken ? "destructive" : isVerified ? "success" : "tint";
+  let statusBadgeVariant: "destructive" | "success" | "tint" = "tint";
+  if (isBroken) {
+    statusBadgeVariant = "destructive";
+  } else if (isVerified) {
+    statusBadgeVariant = "success";
+  }
   const statusLabel = resolveWaitingStatusLabel(verificationPhase, roomState, isBroken, t);
 
   const statusBadge = (

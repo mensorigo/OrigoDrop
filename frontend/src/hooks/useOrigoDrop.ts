@@ -10,8 +10,14 @@ import type { ErrorCode } from "@/types/error";
 import type { DerivedIdentity } from "@/types/identity";
 import { reportTransferStat } from "@/hooks/useSiteStats";
 import { useWakeLock } from "@/hooks/useWakeLock";
+import { isInAppBrowser } from "@/lib/browser";
 import { FileTransferEngine, type SaveResultNotice } from "@/transfer/fileTransferEngine";
-import { RoomSession } from "@/transport/roomSession";
+import { RoomSession, type RoomResumeRequest } from "@/transport/roomSession";
+import {
+  clearSessionResume,
+  loadSessionResume,
+  saveSessionResume,
+} from "@/transport/sessionResumeStore";
 import type { ChatItem, EntryMode, RoomState, TransportState } from "@/types/protocol";
 
 export interface UseOrigoDropResult {
@@ -25,8 +31,10 @@ export interface UseOrigoDropResult {
   messages: ChatItem[];
   lastError: AppError | null;
   lastSaveResult: SaveResultNotice | null;
+  inAppPendingSecret: boolean;
   createRoom: () => Promise<void>;
   joinWithInput: (rawInput: string) => Promise<void>;
+  continueInAppBrowser: () => Promise<void>;
   leaveRoom: () => void;
   kickAndReset: () => Promise<void>;
   signalVerifyReady: () => void;
@@ -51,20 +59,24 @@ export function useOrigoDrop(): UseOrigoDropResult {
   const [messages, setMessages] = useState<ChatItem[]>([]);
   const [lastError, setLastError] = useState<AppError | null>(null);
   const [lastSaveResult, setLastSaveResult] = useState<SaveResultNotice | null>(null);
+  const [inAppPendingSecret, setInAppPendingSecret] = useState(false);
 
   const { acquire: acquireWakeLock, release: releaseWakeLock } = useWakeLock();
   const sessionRef = useRef<RoomSession | null>(null);
   const transferRef = useRef<FileTransferEngine | null>(null);
   const identityRef = useRef<DerivedIdentity | null>(null);
+  const entryModeRef = useRef<"creator" | "joiner">("creator");
   const leftViaPageHideRef = useRef(false);
   const initialSecretRef = useRef<Uint8Array | null>(null);
   const initialSecretReadRef = useRef(false);
 
   const resetSessionToEntry = useCallback((errorCode?: ErrorCode) => {
+    clearSessionResume();
     if (errorCode) {
       setLastError(new AppError(errorCode, false));
     }
     identityRef.current = null;
+    entryModeRef.current = "creator";
     sessionRef.current?.destroy();
     sessionRef.current = null;
     transferRef.current?.resetTransfers();
@@ -90,6 +102,19 @@ export function useOrigoDrop(): UseOrigoDropResult {
         onError: setLastError,
         onTransferAbort: () => transferRef.current?.failActiveTransfers(),
         onDissolved: (code) => resetSessionToEntry(code),
+        onResumeCredentials: (creds) => {
+          if (creds && identityRef.current) {
+            saveSessionResume({
+              secretCode: identityRef.current.secretCode,
+              slot: creds.slot,
+              resumeToken: creds.resumeToken,
+              entryMode: entryModeRef.current,
+              wasPaired: creds.wasPaired,
+            });
+          } else {
+            clearSessionResume();
+          }
+        },
         onAppFrame: async (type, seq, fileIdBytes, plaintext) => {
           await transferRef.current?.handlePayloadFrame(type, seq, fileIdBytes, plaintext);
         },
@@ -124,7 +149,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
   }, [acquireWakeLock, releaseWakeLock, resetSessionToEntry]);
 
   const connectWithIdentity = useCallback(
-    async (derived: DerivedIdentity) => {
+    async (derived: DerivedIdentity, resume?: RoomResumeRequest) => {
       const { session, transfer } = ensureInstances();
       transfer.resetTransfers();
       leftViaPageHideRef.current = false;
@@ -134,13 +159,18 @@ export function useOrigoDrop(): UseOrigoDropResult {
       setVerifySynced(false);
       setRoomCreatedAt(Date.now());
       setIdentity(derived);
-      await session.connect(derived);
+      const ok = await session.connect(derived, resume);
+      if (!ok) {
+        resetSessionToEntry();
+      }
     },
-    [ensureInstances],
+    [ensureInstances, resetSessionToEntry],
   );
 
   const createRoom = useCallback(async () => {
+    clearSessionResume();
     const derived = await deriveIdentity(generateSecretBytes());
+    entryModeRef.current = "creator";
     setEntryMode("creator");
     setMessages([]);
     await connectWithIdentity(derived);
@@ -152,7 +182,9 @@ export function useOrigoDrop(): UseOrigoDropResult {
       if (!parsed) {
         throw new AppError("ERR_INVALID_SECRET", true);
       }
+      clearSessionResume();
       const derived = await deriveIdentity(parsed);
+      entryModeRef.current = "joiner";
       setEntryMode("joiner");
       setMessages([]);
       await connectWithIdentity(derived);
@@ -160,14 +192,31 @@ export function useOrigoDrop(): UseOrigoDropResult {
     [connectWithIdentity],
   );
 
+  const continueInAppBrowser = useCallback(async () => {
+    setInAppPendingSecret(false);
+    const parsed = extractAndScrubFragmentSecret();
+    if (!parsed) {
+      return;
+    }
+    clearSessionResume();
+    const derived = await deriveIdentity(parsed);
+    entryModeRef.current = "joiner";
+    setEntryMode("joiner");
+    setMessages([]);
+    await connectWithIdentity(derived);
+  }, [connectWithIdentity]);
+
   const leaveRoom = useCallback(() => {
+    clearSessionResume();
     sessionRef.current?.sendLeave();
     resetSessionToEntry();
   }, [resetSessionToEntry]);
 
   const kickAndReset = useCallback(async () => {
+    clearSessionResume();
     sessionRef.current?.sendKickReset();
     const derived = await deriveIdentity(generateSecretBytes());
+    entryModeRef.current = "creator";
     setEntryMode("creator");
     setVerifySynced(false);
     setMessages([]);
@@ -223,10 +272,18 @@ export function useOrigoDrop(): UseOrigoDropResult {
     let active = true;
     if (!initialSecretReadRef.current) {
       initialSecretReadRef.current = true;
-      initialSecretRef.current = extractAndScrubFragmentSecret();
+      const hash = window.location.hash;
+      const hasValidHash = hash.length > 1 && parseSecretString(hash.slice(1)) !== null;
+      if (isInAppBrowser() && hasValidHash) {
+        setInAppPendingSecret(true);
+      } else {
+        initialSecretRef.current = extractAndScrubFragmentSecret();
+      }
     }
     const existingSecret = initialSecretRef.current;
     if (existingSecret) {
+      clearSessionResume();
+      entryModeRef.current = "joiner";
       setEntryMode("joiner");
       void deriveIdentity(existingSecret)
         .then((derived) => {
@@ -237,9 +294,36 @@ export function useOrigoDrop(): UseOrigoDropResult {
         .catch((err) => {
           if (active) setLastError(normalizeError(err));
         });
+    } else if (!(isInAppBrowser() && window.location.hash.length > 1)) {
+      const storedResume = loadSessionResume();
+      if (storedResume) {
+        const parsed = parseSecretString(storedResume.secretCode);
+        if (parsed) {
+          entryModeRef.current = storedResume.entryMode;
+          setEntryMode(storedResume.entryMode);
+          void deriveIdentity(parsed)
+            .then((derived) => {
+              if (!active) return;
+              return connectWithIdentity(derived, {
+                slot: storedResume.slot,
+                token: storedResume.resumeToken,
+                wasPaired: storedResume.wasPaired,
+              });
+            })
+            .catch(() => {
+              clearSessionResume();
+            });
+        } else {
+          clearSessionResume();
+        }
+      }
     }
     const onPageHide = () => {
       if (identityRef.current) {
+        if (sessionRef.current?.isReconnectEnabled()) {
+          transferRef.current?.resetTransfers();
+          return;
+        }
         leftViaPageHideRef.current = true;
         sessionRef.current?.sendLeave();
         resetSessionToEntry();
@@ -279,8 +363,10 @@ export function useOrigoDrop(): UseOrigoDropResult {
     messages,
     lastError,
     lastSaveResult,
+    inAppPendingSecret,
     createRoom,
     joinWithInput,
+    continueInAppBrowser,
     leaveRoom,
     kickAndReset,
     signalVerifyReady,

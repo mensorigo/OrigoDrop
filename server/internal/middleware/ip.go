@@ -29,7 +29,8 @@ func (e *ClientIPExtractor) ExtractPrefix(r *http.Request) string {
 					return NormalizePrefix(addr)
 				}
 			}
-		} else if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+		}
+		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
 			if addr := parseAddr(realIP); addr.IsValid() {
 				return NormalizePrefix(addr)
 			}

@@ -17,8 +17,6 @@ import (
 	"origodrop/server/internal/errs"
 )
 
-const defaultTurnTTL = 6 * time.Hour
-
 type ICEServer struct {
 	URLs       []string `json:"urls"`
 	Username   string   `json:"username,omitempty"`
@@ -26,11 +24,12 @@ type ICEServer struct {
 }
 
 type ICEResponse struct {
-	V                int         `json:"v"`
-	ICEServers       []ICEServer `json:"iceServers"`
-	Relay            bool        `json:"relayEnabled"`
-	ReconnectEnabled bool        `json:"reconnectEnabled"`
-	ReconnectGraceMs int64       `json:"reconnectGraceMs"`
+	V                 int         `json:"v"`
+	ICEServers        []ICEServer `json:"iceServers"`
+	Relay             bool        `json:"relayEnabled"`
+	ReconnectEnabled  bool        `json:"reconnectEnabled"`
+	ReconnectGraceMs  int64       `json:"reconnectGraceMs"`
+	ICERestartEnabled bool        `json:"iceRestartEnabled"`
 }
 
 func hasAnyScheme(raw string, schemes ...string) bool {
@@ -66,6 +65,8 @@ func ValidateICEConfig(stunServers []string, turnCfg config.TURNConfig) []string
 		} else {
 			warnings = append(warnings, "static TURN_USERNAME/TURN_PASSWORD is served publicly via /api/ice-servers; use TURN_SECRET HMAC credentials in production")
 		}
+	} else if validTurn > 0 && len(turnCfg.Secret) < 16 {
+		warnings = append(warnings, "TURN_SECRET is shorter than 16 characters; use a high-entropy secret in production")
 	}
 	return warnings
 }
@@ -89,7 +90,7 @@ func buildICEServers(stunServers []string, turnCfg config.TURNConfig, now time.T
 		if turnCfg.Secret != "" {
 			ttl := turnCfg.TTL
 			if ttl <= 0 {
-				ttl = defaultTurnTTL
+				ttl = config.DefaultTURNTTL
 			}
 			nonce := make([]byte, 6)
 			if _, err := io.ReadFull(rng, nonce); err == nil {
@@ -120,6 +121,7 @@ func ICE(
 	relayEnabled bool,
 	reconnectEnabled bool,
 	reconnectGraceMs int64,
+	iceRestartEnabled bool,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -129,11 +131,12 @@ func ICE(
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(ICEResponse{
-			V:                1,
-			ICEServers:       buildICEServers(stunServers, turnCfg, time.Now(), rand.Reader),
-			Relay:            relayEnabled,
-			ReconnectEnabled: reconnectEnabled,
-			ReconnectGraceMs: reconnectGraceMs,
+			V:                 1,
+			ICEServers:        buildICEServers(stunServers, turnCfg, time.Now(), rand.Reader),
+			Relay:             relayEnabled,
+			ReconnectEnabled:  reconnectEnabled,
+			ReconnectGraceMs:  reconnectGraceMs,
+			ICERestartEnabled: iceRestartEnabled,
 		})
 	}
 }

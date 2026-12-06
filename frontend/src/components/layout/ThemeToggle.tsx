@@ -94,7 +94,9 @@ export function ThemeToggle({ darkMode, onChange }: ThemeToggleProps) {
       try {
         transition = vtDoc.startViewTransition(() => {
           root.classList.toggle("dark", next);
-          localStorage.setItem("origodrop_theme", next ? "dark" : "light");
+          try {
+            localStorage.setItem("origodrop_theme", next ? "dark" : "light");
+          } catch {}
           flushSync(() => {
             onChange(next);
           });
@@ -107,12 +109,14 @@ export function ThemeToggle({ darkMode, onChange }: ThemeToggleProps) {
 
       activeTransitionRef.current = transition;
 
-      void transition.finished.finally(() => {
-        if (activeTransitionRef.current === transition) {
-          activeTransitionRef.current = null;
-          clearTransitionState();
-        }
-      });
+      void transition.finished
+        .catch(() => {})
+        .finally(() => {
+          if (activeTransitionRef.current === transition) {
+            activeTransitionRef.current = null;
+            clearTransitionState();
+          }
+        });
     })();
   };
 

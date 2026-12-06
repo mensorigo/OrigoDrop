@@ -215,4 +215,73 @@ describe("FileReceiver", () => {
 
     expect(added).toHaveLength(0);
   });
+
+  it("aborts stalled receive after 20s inactivity and resets timer on incoming chunks", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates: Array<{ fileId: string; patch: Partial<FileChatItem> }> = [];
+      const notices: SaveResultNotice[] = [];
+      const receiver = new FileReceiver({
+        sendControlFrame: async () => {},
+        onChatItemAdd: () => {},
+        onFileItemUpdate: (fileId, patch) => updates.push({ fileId, patch }),
+        onSaveResult: (res) => notices.push(res),
+      });
+
+      const fileId = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+      receiver.handleOfferMeta({
+        fileId,
+        name: "stalled.bin",
+        size: 10,
+        totalChunks: 2,
+        chunkSize: 5,
+      });
+      await receiver.acceptFile(fileId);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      await receiver.handleChunk(0, hexToBytes(fileId), new Uint8Array([1, 2, 3, 4, 5]));
+      expect(lastSink?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(lastSink?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(lastSink?.aborted).toBe(true);
+      expect(updates.some((u) => u.patch.status === "failed")).toBe(true);
+      expect(notices).toEqual([
+        expect.objectContaining({
+          total: 1,
+          succeeded: 0,
+          failed: 1,
+        }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects truncated FileComplete when peer reports fewer bytes than meta.size", async () => {
+    const updates: Array<{ fileId: string; patch: Partial<FileChatItem> }> = [];
+    const receiver = new FileReceiver({
+      sendControlFrame: async () => {},
+      onChatItemAdd: () => {},
+      onFileItemUpdate: (fileId, patch) => updates.push({ fileId, patch }),
+    });
+
+    const fileId = "12121212121212121212121212121212";
+    receiver.handleOfferMeta({
+      fileId,
+      name: "full.bin",
+      size: 10,
+      totalChunks: 2,
+      chunkSize: 5,
+    });
+    await receiver.acceptFile(fileId);
+    await receiver.handleChunk(0, hexToBytes(fileId), new Uint8Array([1, 2, 3, 4, 5]));
+    await receiver.handleComplete({ fileId, totalBytes: 5 });
+
+    expect(lastSink?.aborted).toBe(true);
+    expect(lastSink?.closed).toBe(false);
+    expect(updates.some((u) => u.patch.status === "failed")).toBe(true);
+  });
 });

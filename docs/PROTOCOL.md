@@ -18,7 +18,7 @@ This document is the single source of truth for the OrigoDrop v1.2.x+ wire proto
 
 ## 2. Room Secret & Key Derivation (HKDF-SHA256)
 
-From 11 random bytes (88-bit entropy, encoded as 20-char Crockford Base32 with check digit in URL `#fragment`):
+From 16 random bytes (128-bit entropy, encoded as 28-char Crockford Base32: 26 data chars + 2 mod-1021 check chars, grouped as 7×4 in URL `#fragment`):
 
 | Output | Salt | Info Label | Length |
 | --- | --- | --- | --- |

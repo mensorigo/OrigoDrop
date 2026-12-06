@@ -30,7 +30,7 @@
 ## Key Features
 
 - **Native Browser E2EE**: Built on WebCrypto (ECDH P-256 + AES-256-GCM). Session secrets remain strictly on-device and in the URL `#` fragment, never sent to the server.
-- **1-on-1 Single-Use Rooms**: Pair via share link, QR code, or 20-character pairing code, with an optional 6-digit verification code (SAS). Any exit or disconnect dissolves the room immediately.
+- **1-on-1 Single-Use Rooms**: Pair via share link, QR code, or 28-character (128-bit) pairing code, with an optional 6-digit verification code (SAS). Any exit or disconnect dissolves the room immediately.
 - **P2P First with Encrypted Relay Fallback**: Prefers direct WebRTC DataChannel links over open and local networks, falling back seamlessly to an in-memory encrypted WSS relay behind strict firewalls or symmetric NATs.
 - **Rich Transfer Experience**: Supports encrypted text, external-link confirmation, read receipts, drag-and-drop or clipboard paste, lossless image preview, and chunked streaming for large files.
 - **Single-Binary Deployment**: The Go backend embeds frontend static assets with zero database dependencies.
@@ -88,8 +88,12 @@ docker compose up -d --build
 | `DRAIN_TIMEOUT` | Max graceful drain time for active rooms on `SIGTERM` | `5m` |
 | `TRUSTED_PROXIES` | Trusted reverse-proxy CIDRs (comma-separated) | `127.0.0.1/32,::1/128` |
 | `ENABLE_RELAY` | Enable encrypted WSS relay fallback when P2P is blocked | `true` |
+| `ENABLE_RECONNECT` | Enable transient-disconnect auto-reconnect grace window | `true` |
+| `ENABLE_ICE_RESTART` | Enable WebRTC ICE jitter self-healing restart | `true` |
+| `STUN_SERVERS` | Comma-separated STUN servers (defaults to domestic + dual-stack) | 4 STUN servers |
+| `TURN_URLS` / `TURN_SECRET` | Optional TURN servers & RFC 8489 HMAC secret (`TURN_TTL` default `6h`) | empty |
 | `ADMIN_TOKEN` | Bearer token enabling `POST/DELETE /api/admin/notices` (disabled if empty or `< 16` chars) | empty |
-| `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.2.6` |
+| `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.2.8` |
 
 > Enable HTTPS / WSS in production (required by WebCrypto and WebRTC) and allow WebSocket upgrades on your reverse proxy. For zero-disconnect backend upgrades, pair `GET /healthz` (`503` while draining) with blue-green upstreams in Caddy/Nginx. See [`.env.example`](.env.example) for a ready-to-use template, [`docs/DEPLOY.md`](docs/DEPLOY.md) for automated single-binary deployment via GitHub Actions, and [`server/internal/config/config.go`](server/internal/config/config.go) for additional options.
 

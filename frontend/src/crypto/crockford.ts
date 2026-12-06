@@ -1,4 +1,7 @@
 const CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const SECRET_BYTES_LEN = 16;
+const SECRET_DATA_CHARS = 26;
+const SECRET_CODE_CHARS = 28;
 
 const CROCKFORD_DECODE_MAP: Record<string, number> = (() => {
   const map: Record<string, number> = {};
@@ -11,12 +14,12 @@ const CROCKFORD_DECODE_MAP: Record<string, number> = (() => {
   return map;
 })();
 
-function computeCheckIndex(digits: number[]): number {
+function computeCheckIndices(digits: number[]): [number, number] {
   let acc = 0;
   for (let i = 0; i < digits.length; i++) {
-    acc = (acc * 7 + digits[i]) % 31;
+    acc = (acc * 37 + digits[i] + 1) % 1021;
   }
-  return acc;
+  return [(acc >> 5) & 31, acc & 31];
 }
 
 export function encodeBase64(bytes: Uint8Array): string {
@@ -36,9 +39,9 @@ export function decodeBase64(str: string): Uint8Array {
   return out;
 }
 
-export function encodeCrockford88(bytes: Uint8Array): string {
-  if (bytes.length !== 11) {
-    throw new Error("Expected 11 bytes");
+export function encodeCrockford128(bytes: Uint8Array): string {
+  if (bytes.length !== SECRET_BYTES_LEN) {
+    throw new Error("Expected 16 bytes");
   }
   let value = 0n;
   for (let i = 0; i < bytes.length; i++) {
@@ -46,14 +49,14 @@ export function encodeCrockford88(bytes: Uint8Array): string {
   }
   const digits: number[] = [];
   let temp = value;
-  for (let i = 0; i < 19; i++) {
+  for (let i = 0; i < SECRET_DATA_CHARS; i++) {
     const idx = Number(temp & 31n);
     digits.unshift(idx);
     temp >>= 5n;
   }
-  const checkIdx = computeCheckIndex(digits);
+  const [checkHi, checkLo] = computeCheckIndices(digits);
   const chars = digits.map((d) => CROCKFORD_ALPHABET[d]);
-  chars.push(CROCKFORD_ALPHABET[checkIdx]);
+  chars.push(CROCKFORD_ALPHABET[checkHi], CROCKFORD_ALPHABET[checkLo]);
   const raw = chars.join("");
   const groups: string[] = [];
   for (let i = 0; i < raw.length; i += 4) {
@@ -62,13 +65,14 @@ export function encodeCrockford88(bytes: Uint8Array): string {
   return groups.join("-");
 }
 
-export function decodeCrockford88(input: string): Uint8Array | null {
+export function decodeCrockford128(input: string): Uint8Array | null {
   const cleaned = input.toUpperCase().replace(/[\s-]/g, "");
-  if (cleaned.length !== 20) {
+  if (cleaned.length !== SECRET_CODE_CHARS) {
     return null;
   }
-  const body = cleaned.slice(0, 19);
-  const checkChar = cleaned[19];
+  const body = cleaned.slice(0, SECRET_DATA_CHARS);
+  const checkHiChar = cleaned[SECRET_DATA_CHARS];
+  const checkLoChar = cleaned[SECRET_DATA_CHARS + 1];
 
   const digits: number[] = [];
   let value = 0n;
@@ -81,18 +85,21 @@ export function decodeCrockford88(input: string): Uint8Array | null {
     value = (value << 5n) | BigInt(digit);
   }
 
-  if (value >= 1n << 88n) {
+  if (value >= 1n << 128n) {
     return null;
   }
 
-  const expectedCheck = CROCKFORD_ALPHABET[computeCheckIndex(digits)];
-  if (checkChar !== expectedCheck) {
+  const [expectedHi, expectedLo] = computeCheckIndices(digits);
+  if (
+    checkHiChar !== CROCKFORD_ALPHABET[expectedHi] ||
+    checkLoChar !== CROCKFORD_ALPHABET[expectedLo]
+  ) {
     return null;
   }
 
-  const out = new Uint8Array(11);
+  const out = new Uint8Array(SECRET_BYTES_LEN);
   let temp = value;
-  for (let i = 10; i >= 0; i--) {
+  for (let i = SECRET_BYTES_LEN - 1; i >= 0; i--) {
     out[i] = Number(temp & 0xffn);
     temp >>= 8n;
   }
@@ -103,9 +110,9 @@ export function parseSecretString(input: string): Uint8Array | null {
   const trimmed = input.trim();
   if (trimmed.includes("#")) {
     const frag = trimmed.slice(trimmed.lastIndexOf("#") + 1).trim();
-    return decodeCrockford88(frag);
+    return decodeCrockford128(frag);
   }
-  return decodeCrockford88(trimmed);
+  return decodeCrockford128(trimmed);
 }
 
 export type SecretInspectResult =
@@ -125,10 +132,10 @@ export function inspectSecretInput(input: string): SecretInspectResult {
     if (!cleanedFrag) {
       return { status: "incomplete", length: 0 };
     }
-    if (decodeCrockford88(frag)) {
+    if (decodeCrockford128(frag)) {
       return { status: "valid", kind: "url" };
     }
-    if (cleanedFrag.length < 20 && /^[0-9A-Za-z]+$/.test(cleanedFrag)) {
+    if (cleanedFrag.length < SECRET_CODE_CHARS && /^[0-9A-Za-z]+$/.test(cleanedFrag)) {
       return { status: "incomplete", length: cleanedFrag.length };
     }
     return { status: "invalid" };
@@ -136,11 +143,11 @@ export function inspectSecretInput(input: string): SecretInspectResult {
   if (/^https?:\/\//i.test(trimmed) || trimmed.includes("/")) {
     return { status: "invalid" };
   }
-  if (decodeCrockford88(trimmed)) {
+  if (decodeCrockford128(trimmed)) {
     return { status: "valid", kind: "code" };
   }
   const cleaned = trimmed.replace(/[\s-]/g, "");
-  if (cleaned.length < 20 && /^[0-9A-Za-z]+$/.test(cleaned)) {
+  if (cleaned.length < SECRET_CODE_CHARS && /^[0-9A-Za-z]+$/.test(cleaned)) {
     return { status: "incomplete", length: cleaned.length };
   }
   return { status: "invalid" };
@@ -160,9 +167,9 @@ export function formatSecretInput(nextRaw: string, prevValue: string): string {
     return nextRaw;
   }
 
-  const parsed = decodeCrockford88(trimmed);
+  const parsed = decodeCrockford128(trimmed);
   if (parsed) {
-    return encodeCrockford88(parsed);
+    return encodeCrockford128(parsed);
   }
 
   const cleaned = trimmed.toUpperCase().replace(/[\s-]/g, "");
@@ -175,13 +182,13 @@ export function formatSecretInput(nextRaw: string, prevValue: string): string {
     return nextRaw;
   }
 
-  const sliced = cleaned.slice(0, 20);
+  const sliced = cleaned.slice(0, SECRET_CODE_CHARS);
   const groups: string[] = [];
   for (let i = 0; i < sliced.length; i += 4) {
     groups.push(sliced.slice(i, i + 4));
   }
   let formatted = groups.join("-");
-  if (!isDeleting && sliced.length > 0 && sliced.length < 20 && sliced.length % 4 === 0) {
+  if (!isDeleting && sliced.length > 0 && sliced.length < SECRET_CODE_CHARS && sliced.length % 4 === 0) {
     formatted += "-";
   }
   return formatted;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { uiConfig } from "@/config/ui.config";
 import type { RoomState } from "@/types/protocol";
 
 export type RoomFlowView = "entry" | "lobby" | "room";
@@ -10,13 +11,13 @@ export type VerificationPhase =
   | "verified"
   | "exiting";
 
-export const KEX_BEAT_MS = 380;
-export const AUTH_BEAT_MS = 380;
+export const KEX_BEAT_MS = uiConfig.kexBeatMs;
+export const AUTH_BEAT_MS = uiConfig.authBeatMs;
 export const TOTAL_VERIFYING_MS = KEX_BEAT_MS + AUTH_BEAT_MS;
-export const HANDSHAKE_TIMEOUT_MS = 8000;
-export const SYNC_WAIT_TIMEOUT_MS = 4500;
-export const VERIFIED_HOLD_MS = 560;
-export const EXIT_SAFETY_MS = 320;
+export const HANDSHAKE_TIMEOUT_MS = uiConfig.handshakeTimeoutMs;
+export const SYNC_WAIT_TIMEOUT_MS = uiConfig.syncWaitTimeoutMs;
+export const VERIFIED_HOLD_MS = uiConfig.verifiedHoldMs;
+export const EXIT_SAFETY_MS = uiConfig.exitSafetyMs;
 
 export interface UseRoomFlowParams {
   hasIdentity: boolean;
@@ -84,7 +85,7 @@ export function useRoomFlow({
       return;
     }
 
-    if (roomState === "joining") {
+    if (roomState === "joining" || roomState === "reconnecting") {
       enteredRoomRef.current = false;
       verifyingStartedAtRef.current = null;
       verifiedStartedAtRef.current = null;

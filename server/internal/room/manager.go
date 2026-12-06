@@ -150,8 +150,14 @@ func (m *Manager) JoinWithResume(roomID, ipPrefix string, conn PeerConn, reconne
 		}
 	}
 
+	peerID, err := randomHex(8)
+	if err != nil {
+		e := errs.Internal
+		return nil, &e
+	}
+
 	peer := &Peer{
-		ID:          randomHex(8),
+		ID:          peerID,
 		Slot:        slot,
 		ResumeToken: m.reconnect.NewToken(),
 		IPPrefix:    ipPrefix,
@@ -234,7 +240,7 @@ func (m *Manager) Leave(roomID, slot, peerID string, intentional bool) LeaveResu
 			break
 		}
 
-		if !intentional && r.WasReady && m.reconnect.Enabled() && leaving.ResumeToken != "" {
+		if !intentional && m.reconnect.Enabled() && leaving.ResumeToken != "" {
 			if _, ok := m.reconnect.Reserve(roomID, slot, leaving.ResumeToken, now); ok {
 				res.Reconnecting = true
 				res.GraceMs = m.reconnect.GracePeriod().Milliseconds()
@@ -351,8 +357,10 @@ func (m *Manager) TouchPong(roomID, slot, peerID string) {
 	})
 }
 
-func randomHex(bytesLen int) string {
+func randomHex(bytesLen int) (string, error) {
 	b := make([]byte, bytesLen)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }

@@ -323,6 +323,11 @@ export function SpatialDotGrid({ darkMode }: SpatialDotGridProps) {
       }
     };
 
+    const handleResize = () => {
+      resize();
+      draw(performance.now());
+    };
+
     redrawRef.current = () => {
       draw(performance.now());
     };
@@ -331,7 +336,7 @@ export function SpatialDotGrid({ darkMode }: SpatialDotGridProps) {
     if (!reducedMotion && !document.hidden) {
       rafId = requestAnimationFrame(onFrame);
     }
-    window.addEventListener("resize", resize);
+    window.addEventListener("resize", handleResize);
     window.addEventListener("mousemove", onMouseMove, { passive: true });
     window.addEventListener("mouseleave", onMouseLeave);
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -340,7 +345,7 @@ export function SpatialDotGrid({ darkMode }: SpatialDotGridProps) {
       redrawRef.current = null;
       cancelAnimationFrame(rafId);
       rafId = 0;
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", handleResize);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseleave", onMouseLeave);
       document.removeEventListener("visibilitychange", onVisibilityChange);

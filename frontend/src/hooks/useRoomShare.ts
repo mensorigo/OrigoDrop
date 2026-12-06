@@ -2,9 +2,10 @@ import QRCode from "qrcode";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { uiConfig } from "@/config/ui.config";
 import { copyToClipboard } from "@/lib/clipboard";
 
-const COPY_FEEDBACK_MS = 2000;
+const COPY_FEEDBACK_MS = uiConfig.copyFeedbackMs;
 
 export type CopyTarget = "link" | "code" | null;
 

@@ -1,6 +1,5 @@
+import { transferConfig } from "@/config/transfer.config";
 import { AppError } from "@/errors/appError";
-
-const DEFAULT_MAX_PENDING_BYTES = 16 * 1024 * 1024;
 
 export class OrderedChunkWriter {
   private nextSeq = 0;
@@ -10,7 +9,7 @@ export class OrderedChunkWriter {
 
   constructor(
     private readonly onOrderedChunk: (chunk: Uint8Array) => Promise<void> | void,
-    private readonly maxPendingBytes = DEFAULT_MAX_PENDING_BYTES,
+    private readonly maxPendingBytes = transferConfig.maxPendingChunkBytes,
   ) {}
 
   async push(seq: number, data: Uint8Array): Promise<void> {

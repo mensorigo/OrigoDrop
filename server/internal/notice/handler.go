@@ -59,6 +59,7 @@ func NewAdminHandler(store *Store, adminToken string) http.HandlerFunc {
 		}
 		switch r.Method {
 		case http.MethodPost:
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
 			var req createRequest
 			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024))
 			if err := dec.Decode(&req); err != nil {

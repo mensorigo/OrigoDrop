@@ -1,3 +1,5 @@
+import { transportConfig } from "@/config/transport.config";
+
 export interface ReconnectPolicy {
   enabled: boolean;
   graceMs: number;
@@ -13,8 +15,6 @@ export interface ReconnectService {
   onConnected(): void;
   reset(): void;
 }
-
-const DEFAULT_BACKOFF_MS = [600, 1200, 2400, 4000];
 
 export class NoopReconnectService implements ReconnectService {
   isEnabled(): boolean {
@@ -44,7 +44,10 @@ export class ManagedReconnectService implements ReconnectService {
   constructor(policy: ReconnectPolicy) {
     this.enabled = policy.enabled;
     this.graceMs = policy.graceMs;
-    this.backoffMs = policy.backoffMs && policy.backoffMs.length > 0 ? policy.backoffMs : DEFAULT_BACKOFF_MS;
+    this.backoffMs =
+      policy.backoffMs && policy.backoffMs.length > 0
+        ? policy.backoffMs
+        : [...transportConfig.reconnectBackoffMs];
   }
 
   isEnabled(): boolean {

@@ -1,11 +1,7 @@
+import { transferConfig } from "@/config/transfer.config";
 import { isRasterImageFile, isVideoFile } from "@/lib/media";
 
 export { isRasterImageFile, isVideoFile };
-
-const MAX_THUMB_DIM = 360;
-const MAX_THUMB_DATA_URL_LEN = 48_000;
-const MAX_IMAGE_THUMB_SOURCE_BYTES = 50 * 1024 * 1024;
-const EXTRACT_TIMEOUT_MS = 4000;
 
 export type MediaPreviewKind = "image" | "video";
 
@@ -29,7 +25,7 @@ function encodeCanvasThumbnail(
   srcHeight: number,
 ): string | null {
   if (!srcWidth || !srcHeight) return null;
-  const scale = Math.min(1, MAX_THUMB_DIM / Math.max(srcWidth, srcHeight));
+  const scale = Math.min(1, transferConfig.maxThumbDim / Math.max(srcWidth, srcHeight));
   const width = Math.max(1, Math.round(srcWidth * scale));
   const height = Math.max(1, Math.round(srcHeight * scale));
   const canvas = document.createElement("canvas");
@@ -41,7 +37,7 @@ function encodeCanvasThumbnail(
   const qualities = [0.72, 0.55, 0.4];
   for (const q of qualities) {
     const dataUrl = canvas.toDataURL("image/jpeg", q);
-    if (dataUrl && dataUrl.length <= MAX_THUMB_DATA_URL_LEN) {
+    if (dataUrl && dataUrl.length <= transferConfig.maxThumbDataUrlLen) {
       return dataUrl;
     }
   }
@@ -50,7 +46,7 @@ function encodeCanvasThumbnail(
 
 async function extractImageThumbnail(file: File): Promise<MediaThumbnailResult | null> {
   if (
-    file.size > MAX_IMAGE_THUMB_SOURCE_BYTES ||
+    file.size > transferConfig.maxImageThumbSourceBytes ||
     typeof document === "undefined" ||
     typeof createImageBitmap !== "function"
   ) {
@@ -110,7 +106,7 @@ async function extractVideoThumbnail(file: File): Promise<MediaThumbnailResult |
         window.requestAnimationFrame(() => captureFrame());
       };
 
-      const timer = setTimeout(() => finish(null), EXTRACT_TIMEOUT_MS);
+      const timer = setTimeout(() => finish(null), transferConfig.thumbExtractTimeoutMs);
 
       video.onerror = () => finish(null);
       video.onloadeddata = () => {

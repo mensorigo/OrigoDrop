@@ -1,15 +1,18 @@
+import { transferConfig } from "@/config/transfer.config";
 import { AppError } from "@/errors/appError";
 import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { sanitizeFilename } from "@/storage/sanitize";
 import type { FileSink } from "@/storage/sink.interface";
 
-const SW_READY_TIMEOUT_MS = 5000;
-const SW_IFRAME_CLEANUP_MS = 60_000;
-
 export class ServiceWorkerSink implements FileSink {
   private readonly writer: OrderedChunkWriter;
+  private iframe: HTMLIFrameElement | null;
 
-  private constructor(private readonly port: MessagePort) {
+  private constructor(
+    private readonly port: MessagePort,
+    iframe: HTMLIFrameElement,
+  ) {
+    this.iframe = iframe;
     this.writer = new OrderedChunkWriter((chunk) => {
       const copy = chunk.slice();
       this.port.postMessage({ type: "CHUNK", chunk: copy.buffer }, [copy.buffer]);
@@ -34,7 +37,7 @@ export class ServiceWorkerSink implements FileSink {
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(
         () => reject(new AppError("ERR_STORAGE_FAILED", true)),
-        SW_READY_TIMEOUT_MS,
+        transferConfig.swReadyTimeoutMs,
       );
       channel.port1.onmessage = (event) => {
         if (event.data?.type === "READY") {
@@ -52,11 +55,8 @@ export class ServiceWorkerSink implements FileSink {
     iframe.style.display = "none";
     iframe.src = `/__origodrop_dl/${id}`;
     document.body.appendChild(iframe);
-    setTimeout(() => {
-      iframe.remove();
-    }, SW_IFRAME_CLEANUP_MS);
 
-    return new ServiceWorkerSink(channel.port1);
+    return new ServiceWorkerSink(channel.port1, iframe);
   }
 
   async writeChunk(seq: number, data: Uint8Array): Promise<void> {
@@ -71,11 +71,22 @@ export class ServiceWorkerSink implements FileSink {
     this.writer.clear();
     this.port.postMessage({ type: "END" });
     this.port.close();
+    setTimeout(() => {
+      this.removeIframe();
+    }, transferConfig.swIframeCleanupMs);
   }
 
   async abort(): Promise<void> {
     this.writer.clear();
     this.port.postMessage({ type: "ABORT" });
     this.port.close();
+    this.removeIframe();
+  }
+
+  private removeIframe(): void {
+    if (this.iframe) {
+      this.iframe.remove();
+      this.iframe = null;
+    }
   }
 }

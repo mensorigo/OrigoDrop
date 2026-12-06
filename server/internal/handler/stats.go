@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"origodrop/server/internal/errs"
 	"origodrop/server/internal/room"
@@ -60,6 +61,7 @@ func RecordTransferStat(store *stats.Store, rooms *room.Manager) http.HandlerFun
 			errs.WriteHTTP(w, errs.MethodNotAllowed)
 			return
 		}
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
 		r.Body = http.MaxBytesReader(w, r.Body, 1024)
 		var req transferStatRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

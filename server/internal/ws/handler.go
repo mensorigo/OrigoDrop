@@ -156,7 +156,7 @@ func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, 
 		msgType, data, err := peer.Conn.(*wsConnWrapper).conn.Read(ctx)
 		if err != nil {
 			status := websocket.CloseStatus(err)
-			if status == websocket.StatusNormalClosure || status == websocket.StatusGoingAway {
+			if status == websocket.StatusNormalClosure {
 				intentionalLeave.Store(true)
 			}
 			return
@@ -260,7 +260,15 @@ func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room
 	}
 
 	if rateLimiter != nil {
-		if err := rateLimiter.WaitN(ctx, len(data)); err != nil {
+		billed := len(data)
+		minBilling := h.cfg.Relay.MinRateBillingBytes
+		if minBilling > 0 && billed < minBilling {
+			billed = minBilling
+		}
+		if burst := rateLimiter.Burst(); burst > 0 && billed > burst {
+			billed = burst
+		}
+		if err := rateLimiter.WaitN(ctx, billed); err != nil {
 			return false
 		}
 	}
@@ -284,8 +292,12 @@ func (h *Handler) forwardText(ctx context.Context, target room.PeerConn, data []
 
 func (h *Handler) startPingLoop(ctx context.Context, roomID string, peer *room.Peer) {
 	interval := h.cfg.Room.HeartbeatTimeout / 3
-	if interval < 5*time.Second {
-		interval = 5 * time.Second
+	minInterval := h.cfg.Relay.MinPingInterval
+	if minInterval <= 0 {
+		minInterval = 5 * time.Second
+	}
+	if interval < minInterval {
+		interval = minInterval
 	}
 	ticker := time.NewTicker(interval)
 	go func() {
