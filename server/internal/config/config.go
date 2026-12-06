@@ -25,6 +25,7 @@ type Config struct {
 	Relay     RelayConfig
 	TURN      TURNConfig
 	RateLimit RateLimitConfig
+	LAN       LANConfig
 }
 
 type ServerConfig struct {
@@ -88,6 +89,19 @@ type RateLimitConfig struct {
 	ICEBurst              int
 	EntryTTL              time.Duration
 	CleanupInterval       time.Duration
+}
+
+type LANConfig struct {
+	Enabled           bool
+	MaxPeersPerGroup  int
+	MaxGroups         int
+	InviteCooldown    time.Duration
+	DeclineCooldown   time.Duration
+	InviteTimeout     time.Duration
+	HeartbeatInterval time.Duration
+	WriteTimeout      time.Duration
+	MaxMessageBytes   int64
+	MaxFramesSec      int
 }
 
 func Load() Config {
@@ -165,6 +179,18 @@ func Load() Config {
 			ICEBurst:              envInt("ICE_RATE_LIMIT_BURST", 5),
 			EntryTTL:              envDuration("RATE_LIMIT_ENTRY_TTL", 15*time.Minute),
 			CleanupInterval:       envDuration("RATE_LIMIT_CLEANUP_INTERVAL", 5*time.Minute),
+		},
+		LAN: LANConfig{
+			Enabled:           envBool("LAN_DISCOVERY_ENABLED", false),
+			MaxPeersPerGroup:  envInt("LAN_MAX_PEERS_PER_GROUP", 16),
+			MaxGroups:         envInt("LAN_MAX_GROUPS", 2000),
+			InviteCooldown:    envDuration("LAN_INVITE_COOLDOWN", 5*time.Second),
+			DeclineCooldown:   envDuration("LAN_DECLINE_COOLDOWN", time.Minute),
+			InviteTimeout:     envDuration("LAN_INVITE_TIMEOUT", 30*time.Second),
+			HeartbeatInterval: envDuration("LAN_HEARTBEAT_INTERVAL", 25*time.Second),
+			WriteTimeout:      envDuration("LAN_WRITE_TIMEOUT", 5*time.Second),
+			MaxMessageBytes:   envInt64("LAN_MAX_MESSAGE_BYTES", 4096),
+			MaxFramesSec:      envInt("LAN_MAX_FRAMES_SEC", 20),
 		},
 	}
 }

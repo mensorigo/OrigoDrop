@@ -184,6 +184,23 @@
     "compactOffline": "Offline",
     "reconnectingBanner": "Network fluctuation detected, reconnecting…"
   },
+  "lan": {
+    "title": "Nearby Devices",
+    "subtitle": "One-tap encrypted pairing on the same network",
+    "selfBadge": "Random device alias: {{name}}",
+    "connecting": "Connecting to local discovery…",
+    "empty": "Looking for other devices on this network…",
+    "inviting": "Waiting for response…",
+    "incomingDialogTitle": "Nearby Pairing Request",
+    "incomingTitle": "{{name}} wants to start an encrypted room",
+    "accept": "Accept",
+    "decline": "Decline",
+    "cancel": "Cancel",
+    "close": "Close",
+    "declined": "Request declined or cancelled",
+    "cooldown": "No response yet, please wait a moment",
+    "declineCooldown": "Declined by peer, please wait before retrying"
+  },
   "about": {
     "badge": "About · Architecture & Flow",
     "heroTitle": "About OrigoDrop",

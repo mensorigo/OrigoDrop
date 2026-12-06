@@ -45,7 +45,7 @@ export const appConfig: AppConfig = {
   reconnectEnabled: envBool("VITE_ENABLE_RECONNECT", true),
   iceRestartEnabled: envBool("VITE_ENABLE_ICE_RESTART", true),
   manualSasEnabled: envBool("VITE_ENABLE_MANUAL_SAS", false),
-  appVersion: envString("VITE_APP_VERSION", "v1.2.13"),
+  appVersion: envString("VITE_APP_VERSION", "v1.2.14"),
   githubUrl: envString("VITE_GITHUB_URL", "https://github.com/mensorigo/OrigoDrop"),
   feedbackUrl: envString("VITE_FEEDBACK_URL", "https://github.com/mensorigo/OrigoDrop/issues"),
 };

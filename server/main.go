@@ -12,6 +12,7 @@ import (
 
 	"origodrop/server/internal/config"
 	"origodrop/server/internal/handler"
+	"origodrop/server/internal/lan"
 	"origodrop/server/internal/logger"
 	"origodrop/server/internal/middleware"
 	"origodrop/server/internal/notice"
@@ -82,10 +83,20 @@ func main() {
 	}
 	budget := ws.NewRelayBudget(cfg.Relay.IPDailyBytes, cfg.Relay.GlobalDailyBytes)
 	wsHandler := ws.NewHandler(roomMgr, budget, extractor, cfg, log)
+	var lanHub *lan.Hub
+	var lanHandler *lan.Handler
+	if cfg.LAN.Enabled {
+		lanHub = lan.NewHub(cfg.LAN)
+		lanHandler = lan.NewHandler(lanHub, extractor, cfg.LAN, cfg.Server.AllowedOrigins, log)
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", handler.Health(roomMgr, &draining))
 	mux.Handle("GET /ws/room/{roomId}", limiter.Middleware(extractor)(wsHandler))
+	mux.Handle("GET /api/lan/status", readLimiter.Middleware(extractor)(lan.StatusHandler(cfg.LAN)))
+	if lanHandler != nil {
+		mux.Handle("GET /ws/lan", limiter.Middleware(extractor)(lanHandler))
+	}
 	mux.Handle("GET /api/ice-servers", iceLimiter.Middleware(extractor)(handler.ICE(
 		cfg.Server.STUNServers,
 		cfg.TURN,
@@ -131,6 +142,12 @@ func main() {
 	stop()
 	draining.Store(true)
 	wsHandler.SetDraining(true)
+	if lanHandler != nil {
+		lanHandler.SetDraining(true)
+	}
+	if lanHub != nil {
+		lanHub.CloseAll()
+	}
 
 	active := roomMgr.ActiveRoomCount()
 	if active > 0 && cfg.Server.DrainTimeout > 0 {

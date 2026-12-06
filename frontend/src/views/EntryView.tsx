@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { EntryJoinCard } from "@/components/entry/EntryJoinCard";
 import { EntrySendCard } from "@/components/entry/EntrySendCard";
 import { EntryStatsDock } from "@/components/entry/EntryStatsDock";
+import { LanDiscoveryPanel } from "@/features/lan-discovery";
 import type { SiteStats } from "@/hooks/useSiteStats";
 
 export interface EntryViewProps {
@@ -112,6 +113,7 @@ export function EntryView({ stats, onCreateRoom, onJoinByInput }: EntryViewProps
           {t("entry.heroTitle")}
         </h2>
         <p className="hero-el max-w-lg text-sm text-muted-foreground">{t("entry.heroSubtitle")}</p>
+        <LanDiscoveryPanel onPairedSecret={handleJoin} />
       </div>
 
       <div className="grid w-full grid-cols-1 gap-6 md:grid-cols-12">

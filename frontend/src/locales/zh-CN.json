@@ -184,6 +184,23 @@
     "compactOffline": "断开",
     "reconnectingBanner": "网络波动，正在自动重连…"
   },
+  "lan": {
+    "title": "附近设备",
+    "subtitle": "同网络下免口令一键加密配对",
+    "selfBadge": "本设备随机名称：{{name}}",
+    "connecting": "正在连接局域网发现服务…",
+    "empty": "正在搜索同网络下的其他设备…",
+    "inviting": "等待对方同意…",
+    "incomingDialogTitle": "收到局域网配对请求",
+    "incomingTitle": "{{name}} 请求与你建立加密房间",
+    "accept": "同意",
+    "decline": "拒绝",
+    "cancel": "取消",
+    "close": "关闭",
+    "declined": "对方已拒绝或连接已取消",
+    "cooldown": "对方未响应，请稍后再试",
+    "declineCooldown": "对方刚刚拒绝了邀请，请稍后再试"
+  },
   "about": {
     "badge": "关于 · 架构与工作原理",
     "heroTitle": "关于 OrigoDrop",
