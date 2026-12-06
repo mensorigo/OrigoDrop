@@ -16,6 +16,10 @@ export interface TransferConfig {
   readonly maxThumbDataUrlLen: number;
   readonly maxImageThumbSourceBytes: number;
   readonly thumbExtractTimeoutMs: number;
+  readonly maxOffersPerSession: number;
+  readonly maxInboundMessages: number;
+  readonly maxInlineImageDim: number;
+  readonly maxInlineImagePixels: number;
 }
 
 export const transferConfig: TransferConfig = {
@@ -34,4 +38,8 @@ export const transferConfig: TransferConfig = {
   maxThumbDataUrlLen: envNumber("VITE_MAX_THUMB_DATA_URL_LEN", 48_000),
   maxImageThumbSourceBytes: envNumber("VITE_MAX_IMAGE_THUMB_SOURCE_BYTES", 50 * 1024 * 1024),
   thumbExtractTimeoutMs: envNumber("VITE_THUMB_EXTRACT_TIMEOUT_MS", 4000),
+  maxOffersPerSession: envNumber("VITE_MAX_OFFERS_PER_SESSION", 500),
+  maxInboundMessages: envNumber("VITE_MAX_INBOUND_MESSAGES", 2000),
+  maxInlineImageDim: envNumber("VITE_MAX_INLINE_IMAGE_DIM", 4096),
+  maxInlineImagePixels: envNumber("VITE_MAX_INLINE_IMAGE_PIXELS", 16_777_216),
 };

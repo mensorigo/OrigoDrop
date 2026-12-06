@@ -190,7 +190,19 @@ func (s *Store) persistLocked() error {
 		return err
 	}
 	tmpPath := s.filePath + ".tmp"
-	if err := os.WriteFile(tmpPath, payload, 0o600); err != nil {
+	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(payload); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmpPath, s.filePath)

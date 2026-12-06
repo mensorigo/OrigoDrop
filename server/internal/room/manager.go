@@ -2,6 +2,7 @@ package room
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"log/slog"
 	"sync"
@@ -134,14 +135,23 @@ func (m *Manager) JoinWithResume(roomID, ipPrefix string, conn PeerConn, reconne
 
 	restored := false
 	slot := "host"
-	if reconnectSlot != "" && reconnectToken != "" && m.reconnect.Claim(roomID, reconnectSlot, reconnectToken, now) {
-		slot = reconnectSlot
-		restored = true
+	var staleConn PeerConn
+	if reconnectSlot != "" && reconnectToken != "" {
+		if m.reconnect.Claim(roomID, reconnectSlot, reconnectToken, now) {
+			slot = reconnectSlot
+			restored = true
+		} else if existing, ok := r.Peers[reconnectSlot]; ok &&
+			existing.ResumeToken != "" &&
+			subtle.ConstantTimeCompare([]byte(existing.ResumeToken), []byte(reconnectToken)) == 1 {
+			slot = reconnectSlot
+			restored = true
+			staleConn = existing.Conn
+		}
 	}
 
 	if !restored {
 		reserved := m.reconnect.ActiveSlots(roomID, now)
-		if len(r.Peers)+len(reserved) >= 2 {
+		if len(r.Peers)+len(reserved) >= 2 || (len(r.Peers) == 0 && len(reserved) > 0) {
 			e := errs.RoomFull
 			return nil, &e
 		}
@@ -167,6 +177,11 @@ func (m *Manager) JoinWithResume(roomID, ipPrefix string, conn PeerConn, reconne
 		MsgRate:     rate.NewLimiter(rate.Limit(m.msgMaxFramesSec), m.msgMaxFramesSec*2),
 	}
 	r.Peers[slot] = peer
+	if staleConn != nil {
+		go func(c PeerConn) {
+			_ = c.Close(1001, "replaced")
+		}(staleConn)
+	}
 	if !restored {
 		r.VerifyReady = make(map[string]bool, 2)
 	}

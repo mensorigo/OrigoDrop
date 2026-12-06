@@ -197,11 +197,13 @@ export const MessageBubble = memo(function MessageBubble({
 
         {item.kind === "image" && (
           <div className="space-y-1.5">
-            <img
-              src={item.bitmapUrl}
-              alt={item.name}
-              className="max-h-64 rounded-xl object-contain"
-            />
+            {item.bitmapUrl && (
+              <img
+                src={item.bitmapUrl}
+                alt={item.name}
+                className="max-h-64 rounded-xl object-contain"
+              />
+            )}
             <div
               className={`flex flex-wrap items-center justify-between gap-2 text-[10px] tabular-nums ${
                 isSelf ? "text-indigo-100/85" : "text-muted-foreground"
@@ -215,19 +217,21 @@ export const MessageBubble = memo(function MessageBubble({
                   </span>
                   <ReadReceiptTag read={item.read} isSelf={isSelf} />
                 </span>
-                <a
-                  href={item.downloadUrl}
-                  download={item.name}
-                  rel="noopener noreferrer"
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-80 ${
-                    isSelf
-                      ? "bg-white/20 text-white"
-                      : "bg-[#5B6CFF]/12 text-[#4F5DFF] dark:bg-[#6E56CF]/25 dark:text-[#A5B4FC]"
-                  }`}
-                >
-                  <Download className="h-2.5 w-2.5" />
-                  {t("chat.downloadImage")}
-                </a>
+                {item.downloadUrl && (
+                  <a
+                    href={item.downloadUrl}
+                    download={item.name}
+                    rel="noopener noreferrer"
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-80 ${
+                      isSelf
+                        ? "bg-white/20 text-white"
+                        : "bg-[#5B6CFF]/12 text-[#4F5DFF] dark:bg-[#6E56CF]/25 dark:text-[#A5B4FC]"
+                    }`}
+                  >
+                    <Download className="h-2.5 w-2.5" />
+                    {t("chat.downloadImage")}
+                  </a>
+                )}
               </div>
             </div>
           </div>

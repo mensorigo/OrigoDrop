@@ -10,17 +10,23 @@ export interface RawImageUrls {
   height: number;
 }
 
+const BIDI_CONTROL_RE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const WINDOWS_RESERVED_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)/i;
+
 export function sanitizeFilename(raw: string): string {
   const stripped = raw
     .replace(/[\x00-\x1f\x7f]/g, "")
+    .replace(BIDI_CONTROL_RE, "")
     .replace(/[/\\]+/g, "_")
     .replace(/\.\.+/g, ".")
     .replace(/["';]/g, "_")
-    .trim();
+    .trim()
+    .replace(/[. ]+$/g, "");
   if (!stripped || stripped === "." || stripped === "..") {
     return "file.bin";
   }
-  return stripped.slice(0, 180);
+  const safe = WINDOWS_RESERVED_RE.test(stripped) ? `_${stripped}` : stripped;
+  return safe.slice(0, 180);
 }
 
 export async function createRawImageUrls(
@@ -35,6 +41,15 @@ export async function createRawImageUrls(
   try {
     const width = bitmap.width;
     const height = bitmap.height;
+    if (
+      width <= 0 ||
+      height <= 0 ||
+      width > transferConfig.maxInlineImageDim ||
+      height > transferConfig.maxInlineImageDim ||
+      width * height > transferConfig.maxInlineImagePixels
+    ) {
+      throw new Error("Image dimensions exceed limit");
+    }
     const downloadBlob = new Blob([bytes as Uint8Array<ArrayBuffer>], {
       type: "application/octet-stream",
     });

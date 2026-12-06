@@ -7,13 +7,22 @@ import type { FileSink } from "@/storage/sink.interface";
 export class ServiceWorkerSink implements FileSink {
   private readonly writer: OrderedChunkWriter;
   private iframe: HTMLIFrameElement | null;
+  private cancelled = false;
 
   private constructor(
     private readonly port: MessagePort,
     iframe: HTMLIFrameElement,
   ) {
     this.iframe = iframe;
+    this.port.onmessage = (event) => {
+      if (event.data?.type === "CANCELLED") {
+        this.cancelled = true;
+      }
+    };
     this.writer = new OrderedChunkWriter((chunk) => {
+      if (this.cancelled) {
+        throw new AppError("ERR_STORAGE_FAILED", true, "Download cancelled by user");
+      }
       const copy = chunk.slice();
       this.port.postMessage({ type: "CHUNK", chunk: copy.buffer }, [copy.buffer]);
     });
@@ -69,6 +78,11 @@ export class ServiceWorkerSink implements FileSink {
 
   async close(): Promise<void> {
     this.writer.clear();
+    if (this.cancelled) {
+      this.port.close();
+      this.removeIframe();
+      throw new AppError("ERR_STORAGE_FAILED", true, "Download cancelled by user");
+    }
     this.port.postMessage({ type: "END" });
     this.port.close();
     setTimeout(() => {

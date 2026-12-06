@@ -6,19 +6,7 @@
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" type="image/svg+xml" href="/icons/logo.svg" />
     <title>OrigoDrop</title>
-    <script>
-      (function () {
-        try {
-          var saved = localStorage.getItem("origodrop_theme");
-          var dark =
-            saved === "dark" ||
-            (saved !== "light" &&
-              window.matchMedia &&
-              window.matchMedia("(prefers-color-scheme: dark)").matches);
-          if (dark) document.documentElement.classList.add("dark");
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body class="bg-background text-foreground antialiased">
     <div id="root"></div>

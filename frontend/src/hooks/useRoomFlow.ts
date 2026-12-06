@@ -88,7 +88,7 @@ export function useRoomFlow({
     }
 
     if (
-      hasMessages ||
+      (!manualSasEnabled && hasMessages) ||
       (enteredRoomRef.current &&
         (roomState === "joining" ||
           roomState === "reconnecting" ||
@@ -157,6 +157,7 @@ export function useRoomFlow({
       }
 
       if (roomState === "negotiating_key") {
+        sentVerifyReadyRef.current = false;
         const handshakeRemaining = Math.max(0, HANDSHAKE_TIMEOUT_MS - elapsed);
         timers.push(
           setTimeout(() => {

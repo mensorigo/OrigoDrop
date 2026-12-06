@@ -274,7 +274,7 @@ export class FileSender {
         });
       }
     } finally {
-      if (completed || (entry.credits.isAborted && !entry.paused)) {
+      if (completed || !entry.paused) {
         this.activeSendFiles.delete(fileIdHex);
       } else {
         entry.pumping = false;

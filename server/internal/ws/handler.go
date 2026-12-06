@@ -129,6 +129,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	if other := h.rooms.OtherPeer(joined.RoomID, joined.Peer.Slot); other != nil {
+		h.sendEnvelope(other.Conn, room.Envelope{
+			V:         1,
+			Type:      "peer_joined",
+			PeerCount: joined.PeerCount,
+			Restored:  joined.Restored,
+		})
+	}
+
 	h.sendEnvelope(wrapper, room.Envelope{
 		V:           1,
 		Type:        "joined",
@@ -137,15 +146,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ResumeToken: joined.Peer.ResumeToken,
 		Restored:    joined.Restored,
 	})
-
-	if other := h.rooms.OtherPeer(joined.RoomID, joined.Peer.Slot); other != nil {
-		go h.sendEnvelope(other.Conn, room.Envelope{
-			V:         1,
-			Type:      "peer_joined",
-			PeerCount: joined.PeerCount,
-			Restored:  joined.Restored,
-		})
-	}
 
 	h.startPingLoop(ctx, joined.RoomID, joined.Peer)
 	h.readLoop(ctx, joined.RoomID, joined.Peer, &intentionalLeave)
@@ -249,12 +249,20 @@ func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room
 	}
 
 	if !h.budget.AllowAndAdd(sender.IPPrefix, size) {
+		if !sender.MsgRate.Allow() {
+			h.sendErrorAndClose(sender.Conn, errs.RateLimited)
+			return false
+		}
 		h.sendEnvelope(sender.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrQuotaExceeded})
 		return true
 	}
 
 	rateLimiter, ok := h.roomQuota.Consume(roomID, size)
 	if !ok {
+		if !sender.MsgRate.Allow() {
+			h.sendErrorAndClose(sender.Conn, errs.RateLimited)
+			return false
+		}
 		h.sendEnvelope(sender.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrQuotaExceeded})
 		return true
 	}

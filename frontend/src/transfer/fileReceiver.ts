@@ -9,6 +9,7 @@ import { createReceiveSink } from "@/storage/sinkFactory";
 import { runBatchReceive } from "@/transfer/batchReceiveRunner";
 import {
   createBatchTracker,
+  normalizeFileId,
   ReceiveOfferCatalog,
   recordBatchOutcome,
   type SaveBatchTracker,
@@ -64,6 +65,7 @@ export class FileReceiver {
   private readonly offers = new ReceiveOfferCatalog();
   private readonly watchdog = new StallWatchdog();
   private activeRecvFiles = new Map<string, ActiveRecvFile>();
+  private openingRecvIds = new Set<string>();
   private sessionMemUsed = 0;
 
   constructor(private readonly deps: FileReceiverDeps) {}
@@ -138,10 +140,16 @@ export class FileReceiver {
   }
 
   async acceptFile(fileId: string, options?: { skipFilePicker?: boolean }): Promise<void> {
-    if (this.activeRecvFiles.has(fileId)) return;
-    const meta = this.offers.get(fileId);
+    const normalizedId = normalizeFileId(fileId) ?? fileId;
+    if (this.activeRecvFiles.has(normalizedId) || this.openingRecvIds.has(normalizedId)) return;
+    const meta = this.offers.get(normalizedId);
     if (!meta) return;
-    await this.openSinkAndStart(meta, undefined, options);
+    this.openingRecvIds.add(normalizedId);
+    try {
+      await this.openSinkAndStart(meta, undefined, options);
+    } finally {
+      this.openingRecvIds.delete(normalizedId);
+    }
   }
 
   async acceptFiles(fileIds: string[]): Promise<void> {
@@ -165,13 +173,7 @@ export class FileReceiver {
     const recv = this.activeRecvFiles.get(fileIdHex);
     if (!recv) return;
 
-    if (recv.receivedBytes + plaintext.byteLength > recv.meta.size) {
-      await this.cleanupRecv(fileIdHex, true);
-      this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
-      recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
-      throw new AppError("ERR_FRAME_TOO_LARGE", true, "Received bytes exceed declared file size");
-    }
-
+    const writtenBefore = recv.sink.bytesWritten();
     try {
       await recv.sink.writeChunk(seq, plaintext);
       await recv.hashWriter.push(seq, plaintext);
@@ -181,10 +183,15 @@ export class FileReceiver {
       recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
       throw err;
     }
-    recv.receivedBytes += plaintext.byteLength;
-    this.watchdog.arm(fileIdHex, () => void this.handleStallTimeout(fileIdHex));
-
     const written = recv.sink.bytesWritten();
+    if (written > recv.meta.size) {
+      await this.cleanupRecv(fileIdHex, true);
+      this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
+      recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
+      throw new AppError("ERR_FRAME_TOO_LARGE", true, "Received bytes exceed declared file size");
+    }
+    recv.receivedBytes += Math.max(0, written - writtenBefore);
+    this.watchdog.arm(fileIdHex, () => void this.handleStallTimeout(fileIdHex));
     const speed = recv.speedMeter.sample(written);
     const progress = recv.meta.size > 0 ? Math.round((written / recv.meta.size) * 100) : 100;
     if (progress !== recv.lastProgress || speed.updated) {
@@ -207,7 +214,8 @@ export class FileReceiver {
   }
 
   async handleComplete(comp: FileCompletePayload): Promise<void> {
-    const recv = this.activeRecvFiles.get(comp.fileId);
+    const normalizedId = normalizeFileId(comp.fileId) ?? comp.fileId;
+    const recv = this.activeRecvFiles.get(normalizedId);
     if (!recv) return;
 
     let savedOk = false;
@@ -225,26 +233,26 @@ export class FileReceiver {
       }
       if (!sizeOk || !shaOk) {
         await recv.sink.abort();
-        this.deps.onFileItemUpdate(comp.fileId, { status: "failed", speedBytesPerSec: undefined });
+        this.deps.onFileItemUpdate(normalizedId, { status: "failed", speedBytesPerSec: undefined });
       } else {
         await recv.sink.close();
         savedOk = true;
-        this.deps.onFileItemUpdate(comp.fileId, {
+        this.deps.onFileItemUpdate(normalizedId, {
           progress: 100,
           status: "completed",
           speedBytesPerSec: undefined,
         });
       }
     } catch (err) {
-      this.deps.onFileItemUpdate(comp.fileId, { status: "failed", speedBytesPerSec: undefined });
+      this.deps.onFileItemUpdate(normalizedId, { status: "failed", speedBytesPerSec: undefined });
       throw err;
     } finally {
-      this.watchdog.clear(comp.fileId);
+      this.watchdog.clear(normalizedId);
       recv.hashWriter.clear();
       this.sessionMemUsed = Math.max(0, this.sessionMemUsed - recv.addedMemoryBytes);
-      this.activeRecvFiles.delete(comp.fileId);
+      this.activeRecvFiles.delete(normalizedId);
       if (savedOk) {
-        this.offers.delete(comp.fileId);
+        this.offers.delete(normalizedId);
       }
       recordBatchOutcome(recv.batch, savedOk, this.deps.onSaveResult);
     }

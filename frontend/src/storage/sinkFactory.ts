@@ -38,16 +38,22 @@ export async function createReceiveSink(
   options?: { skipFilePicker?: boolean },
 ): Promise<{ sink: FileSink; addedMemoryBytes: number; savedLocation?: string }> {
   if (!options?.skipFilePicker && supportsFileSystemAccess()) {
-    const fsaSink = await FileSystemAccessSink.create(meta.name);
-    return {
-      sink: fsaSink,
-      addedMemoryBytes: 0,
-      savedLocation: fsaSink.savedName,
-    };
+    try {
+      const fsaSink = await FileSystemAccessSink.create(meta.name);
+      return {
+        sink: fsaSink,
+        addedMemoryBytes: 0,
+        savedLocation: fsaSink.savedName,
+      };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
+    }
   }
-  await assertBrowserStorageAvailable(meta.size);
   if (supportsOpfs()) {
     try {
+      await assertBrowserStorageAvailable(meta.size);
       const opfsSink = await OpfsResumeSink.create(meta.fileId, meta.name, meta.size);
       return {
         sink: opfsSink,
@@ -56,6 +62,7 @@ export async function createReceiveSink(
     } catch {}
   }
   if (meta.size <= appConfig.autoReceiveMaxBytes) {
+    await assertBrowserStorageAvailable(meta.size);
     if (currentSessionMemUsed + meta.size > appConfig.sessionMemoryMaxBytes) {
       throw new AppError("ERR_STORAGE_FAILED", true, "Session memory limit exceeded");
     }

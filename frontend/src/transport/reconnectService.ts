@@ -94,7 +94,7 @@ export class ManagedReconnectService implements ReconnectService {
     if (remaining <= 0) {
       this.reset();
       onExhausted();
-      return true;
+      return false;
     }
 
     this.clearRetryTimer();
@@ -112,7 +112,7 @@ export class ManagedReconnectService implements ReconnectService {
 
     this.retryTimer = setTimeout(triggerAttempt, delay);
 
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       this.onlineHandler = triggerAttempt;
       window.addEventListener("online", triggerAttempt, { once: true });
     }

@@ -28,21 +28,32 @@ export interface RoomSignalClientCallbacks {
 }
 
 const CLOSE_REASON_CODES: Record<number, ErrorCode> = {
+  4000: "ERR_BAD_REQUEST",
+  4001: "ERR_INVALID_ROOM_ID",
+  4003: "ERR_ORIGIN_FORBIDDEN",
+  4005: "ERR_METHOD_NOT_ALLOWED",
+  4009: "ERR_ROOM_FULL",
+  4010: "ERR_ROOM_BLACKLISTED",
+  4013: "ERR_MAX_ROOMS",
+  4014: "ERR_MAX_ROOMS_PER_IP",
+  4020: "ERR_RELAY_DISABLED",
+  4021: "ERR_QUOTA_EXCEEDED",
+  4022: "ERR_FRAME_TOO_LARGE",
   4023: "ERR_KICKED",
   4024: "ERR_ROOM_DISSOLVED",
   4025: "ERR_CONN_INTERRUPTED",
+  4029: "ERR_RATE_LIMITED",
+  4500: "ERR_INTERNAL",
 };
+
+const KNOWN_REASON_SET = new Set<string>(Object.values(CLOSE_REASON_CODES));
 
 export function resolveCloseErrorCode(ev: CloseEvent): ErrorCode | null {
   if (CLOSE_REASON_CODES[ev.code]) {
     return CLOSE_REASON_CODES[ev.code];
   }
-  if (
-    ev.reason === "ERR_CONN_INTERRUPTED" ||
-    ev.reason === "ERR_ROOM_DISSOLVED" ||
-    ev.reason === "ERR_KICKED"
-  ) {
-    return ev.reason;
+  if (ev.reason && KNOWN_REASON_SET.has(ev.reason)) {
+    return ev.reason as ErrorCode;
   }
   return null;
 }

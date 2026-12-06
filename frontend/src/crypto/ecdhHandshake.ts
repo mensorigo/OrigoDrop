@@ -12,6 +12,7 @@ export class EcdhHandshake {
   private initPromise: Promise<{ keyPair: CryptoKeyPair; rawPub: Uint8Array }> | null = null;
   private pubSent = false;
   private pendingKeys: SessionKeys | null = null;
+  private deferredPeerMac: string | null = null;
   private macConfirmed = false;
   private cipher: SessionCipher | null = null;
 
@@ -21,6 +22,7 @@ export class EcdhHandshake {
     this.initPromise = null;
     this.pubSent = false;
     this.pendingKeys = null;
+    this.deferredPeerMac = null;
     this.macConfirmed = false;
     this.cipher = null;
   }
@@ -57,13 +59,23 @@ export class EcdhHandshake {
     return { macBase64: encodeBase64(mac), sasCode: keys.sasCode };
   }
 
+  takeDeferredPeerMac(): string | null {
+    const mac = this.deferredPeerMac;
+    this.deferredPeerMac = null;
+    return mac;
+  }
+
   async confirmPeerMac(macBase64: string): Promise<{
     alreadyConfirmed: boolean;
     ok: boolean;
     keys: SessionKeys | null;
   }> {
-    if (!this.pendingKeys || this.macConfirmed) {
+    if (this.macConfirmed) {
       return { alreadyConfirmed: true, ok: true, keys: this.pendingKeys };
+    }
+    if (!this.pendingKeys) {
+      this.deferredPeerMac = macBase64;
+      return { alreadyConfirmed: true, ok: true, keys: null };
     }
     const peerRole = this.pendingKeys.role === "A" ? "B" : "A";
     const ok = await verifyPeerKeyConfirmMAC(

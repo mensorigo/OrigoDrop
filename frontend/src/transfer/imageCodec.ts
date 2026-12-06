@@ -1,3 +1,4 @@
+import { transferConfig } from "@/config/transfer.config";
 import { AppError } from "@/errors/appError";
 import { createRawImageUrls, sanitizeFilename } from "@/storage/sanitize";
 import type { ChatItem, ImageHeaderPayload } from "@/types/protocol";
@@ -25,6 +26,17 @@ export async function decodeInlineImage(plaintext: Uint8Array): Promise<{
   }
   if (!header || typeof header.name !== "string" || typeof header.mime !== "string") {
     throw new AppError("ERR_STORAGE_FAILED", true, "Malformed inline image header");
+  }
+  if (
+    (typeof header.width === "number" &&
+      (header.width <= 0 || header.width > transferConfig.maxInlineImageDim)) ||
+    (typeof header.height === "number" &&
+      (header.height <= 0 || header.height > transferConfig.maxInlineImageDim)) ||
+    (typeof header.width === "number" &&
+      typeof header.height === "number" &&
+      header.width * header.height > transferConfig.maxInlineImagePixels)
+  ) {
+    throw new AppError("ERR_FRAME_TOO_LARGE", true, "Inline image dimensions exceed limit");
   }
   const imgBytes = plaintext.subarray(4 + headerLen);
   const safeName = sanitizeFilename(header.name);

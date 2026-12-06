@@ -30,6 +30,7 @@ self.addEventListener("message", (event) => {
         } else if (msg.type === "END") {
           controller.close();
         } else if (msg.type === "ABORT") {
+          activeStreams.delete(data.id);
           controller.error(new Error("aborted"));
         }
       };

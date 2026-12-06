@@ -208,7 +208,7 @@ export function useOrigoDrop() {
       setRestoringSession(false);
       const ok = await session.connect(derived, resume);
       if (!ok && sessionRef.current === session && identityRef.current === derived) {
-        resetSessionToEntry();
+        resetSessionToEntry("ERR_CONN_INTERRUPTED");
       }
     },
     [ensureInstances, resetSessionToEntry],

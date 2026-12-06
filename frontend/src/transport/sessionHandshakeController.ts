@@ -72,6 +72,10 @@ export class SessionHandshakeController {
     if (!accepted) return true;
     this.deps.onSasCodeChange(accepted.sasCode);
     this.deps.sendEnvelope({ v: 1, type: "key_confirm", mac: accepted.macBase64 });
+    const deferredMac = this.handshake.takeDeferredPeerMac();
+    if (deferredMac) {
+      await this.handleKeyConfirm(deferredMac);
+    }
     return true;
   }
 

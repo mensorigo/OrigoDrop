@@ -251,15 +251,17 @@ export class RoomSession {
       case "peer_joined":
         this.wasPairedSession = true;
         this.emitResumeCredentials();
-        if (msg.restored) {
+        if (this.roomState !== "negotiating_key") {
           this.transportRunner.stop();
           this.handshakeCtrl.reset();
         }
         await this.beginHandshake();
         break;
       case "peer_reconnecting":
-        this.suspendActiveTransport();
-        this.setRoomState("reconnecting");
+        if (!this.isP2PActive()) {
+          this.suspendActiveTransport();
+          this.setRoomState("reconnecting");
+        }
         break;
       case "peer_left":
       case "room_reset":
@@ -269,7 +271,8 @@ export class RoomSession {
         if (
           this.roomState !== "joining" &&
           this.roomState !== "waiting_peer" &&
-          this.roomState !== "negotiating_key"
+          this.roomState !== "negotiating_key" &&
+          this.roomState !== "reconnecting"
         ) {
           break;
         }
@@ -367,6 +370,7 @@ export class RoomSession {
     this.callbacks.onSasCodeChange(null);
     this.callbacks.onVerifySyncedChange(false);
     this.callbacks.onTransportStateChange("disconnected");
+    this.setRoomState("waiting_peer");
   }
 
   private setRoomState(next: RoomState): void {

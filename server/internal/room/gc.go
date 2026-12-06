@@ -2,10 +2,13 @@ package room
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"origodrop/server/internal/logger"
 )
+
+const gcCloseWaitTimeout = 250 * time.Millisecond
 
 type pendingClose struct {
 	conn   PeerConn
@@ -69,8 +72,28 @@ func (m *Manager) GC(now time.Time) {
 	}
 	m.mu.Unlock()
 
+	if len(toClose) == 0 {
+		return
+	}
+	var wg sync.WaitGroup
+	wg.Add(len(toClose))
 	for _, item := range toClose {
-		_ = item.conn.Close(item.code, item.reason)
+		item := item
+		go func() {
+			defer wg.Done()
+			_ = item.conn.Close(item.code, item.reason)
+		}()
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(gcCloseWaitTimeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
 	}
 }
 

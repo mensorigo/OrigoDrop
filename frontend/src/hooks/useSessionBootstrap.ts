@@ -146,10 +146,30 @@ export function useSessionBootstrap({
         resetSessionToEntry("ERR_SESSION_LEFT");
       }
     };
+    const onHashChange = () => {
+      const nextSecret = extractAndScrubFragmentSecret();
+      if (!nextSecret) return;
+      clearSessionResume();
+      entryModeRef.current = "joiner";
+      setEntryMode("joiner");
+      setResumedPairedSession(false);
+      void deriveIdentity(nextSecret)
+        .then((derived) => {
+          if (!active) return;
+          return connectWithIdentity(derived);
+        })
+        .catch((err) => {
+          if (active) {
+            setLastError(normalizeError(err));
+          }
+        });
+    };
+    window.addEventListener("hashchange", onHashChange);
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
     return () => {
       active = false;
+      window.removeEventListener("hashchange", onHashChange);
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
       sessionRef.current?.destroy();

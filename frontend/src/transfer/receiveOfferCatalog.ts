@@ -1,4 +1,5 @@
 import { appConfig } from "@/config/app.config";
+import { transferConfig } from "@/config/transfer.config";
 import { AppError } from "@/errors/appError";
 import { sanitizeFilename } from "@/storage/sanitize";
 import { isSafeThumbnailDataUrl } from "@/transfer/mediaThumbnail";
@@ -60,6 +61,15 @@ export function recordBatchOutcome(
   }
 }
 
+const FILE_ID_HEX_RE = /^[0-9a-fA-F]{32}$/;
+
+export function normalizeFileId(raw: string): string | null {
+  if (typeof raw !== "string" || !FILE_ID_HEX_RE.test(raw)) {
+    return null;
+  }
+  return raw.toLowerCase();
+}
+
 export class ReceiveOfferCatalog {
   private readonly offers = new Map<string, FileMetaPayload>();
 
@@ -80,12 +90,20 @@ export class ReceiveOfferCatalog {
   }
 
   registerOffer(meta: FileMetaPayload): ChatItem {
+    const normalizedId = normalizeFileId(meta.fileId);
+    if (!normalizedId) {
+      throw new AppError("ERR_BAD_REQUEST", true, "Invalid fileId format");
+    }
     if (!Number.isFinite(meta.size) || meta.size < 0 || meta.size > appConfig.maxFileBytes) {
       throw new AppError("ERR_FRAME_TOO_LARGE", true, "Invalid or oversized file offer");
     }
+    if (!this.offers.has(normalizedId) && this.offers.size >= transferConfig.maxOffersPerSession) {
+      throw new AppError("ERR_QUOTA_EXCEEDED", true, "Session file offer limit exceeded");
+    }
     const sanitizedName = sanitizeFilename(meta.name);
+    meta.fileId = normalizedId;
     meta.name = sanitizedName;
-    this.offers.set(meta.fileId, meta);
+    this.offers.set(normalizedId, meta);
     const safeThumbnail = isSafeThumbnailDataUrl(meta.thumbnail) ? meta.thumbnail : undefined;
     const safeMediaKind =
       meta.mediaKind === "image" || meta.mediaKind === "video" ? meta.mediaKind : undefined;
@@ -94,10 +112,10 @@ export class ReceiveOfferCatalog {
         ? Math.round(meta.duration)
         : undefined;
     return {
-      id: meta.fileId,
+      id: normalizedId,
       sender: "peer",
       kind: "file",
-      fileId: meta.fileId,
+      fileId: normalizedId,
       name: sanitizedName,
       size: meta.size,
       progress: 0,
@@ -112,18 +130,18 @@ export class ReceiveOfferCatalog {
 
   restoreAll(offers: FileMetaPayload[]): void {
     for (const meta of offers) {
+      const normalizedId = meta ? normalizeFileId(meta.fileId) : null;
       if (
-        meta &&
-        typeof meta.fileId === "string" &&
-        meta.fileId &&
+        normalizedId &&
         typeof meta.name === "string" &&
         typeof meta.size === "number" &&
         Number.isFinite(meta.size) &&
         meta.size >= 0 &&
         meta.size <= appConfig.maxFileBytes
       ) {
-        this.offers.set(meta.fileId, {
+        this.offers.set(normalizedId, {
           ...meta,
+          fileId: normalizedId,
           name: sanitizeFilename(meta.name),
         });
       }

@@ -52,6 +52,7 @@ export interface FileTransferEngineDeps {
 
 export class FileTransferEngine {
   private objectUrls: string[] = [];
+  private inboundMessageCount = 0;
   private readonly sender: FileSender;
   private readonly receiver: FileReceiver;
 
@@ -78,6 +79,7 @@ export class FileTransferEngine {
   }
 
   resetTransfers(): void {
+    this.inboundMessageCount = 0;
     this.sender.reset();
     this.receiver.reset();
     void this.deps.releaseWakeLock();
@@ -180,6 +182,9 @@ export class FileTransferEngine {
   ): Promise<void> {
     switch (type) {
       case FrameType.Text: {
+        if (this.inboundMessageCount >= transferConfig.maxInboundMessages) {
+          throw new AppError("ERR_QUOTA_EXCEEDED", true, "Inbound message limit exceeded");
+        }
         const obj = parseJsonRecord(plaintext);
         if (!obj || typeof obj.text !== "string") break;
         const payload = obj as unknown as TextPayload;
@@ -187,6 +192,7 @@ export class FileTransferEngine {
           payload.text.length > transferConfig.maxTextChars
             ? payload.text.slice(0, transferConfig.maxTextChars)
             : payload.text;
+        this.inboundMessageCount += 1;
         this.deps.onChatItemAdd({
           id: typeof payload.id === "string" && payload.id ? payload.id : crypto.randomUUID(),
           sender: "peer",
@@ -198,14 +204,21 @@ export class FileTransferEngine {
         break;
       }
       case FrameType.Image: {
+        if (this.inboundMessageCount >= transferConfig.maxInboundMessages) {
+          throw new AppError("ERR_QUOTA_EXCEEDED", true, "Inbound message limit exceeded");
+        }
         const decoded = await decodeInlineImage(plaintext);
         if (decoded.urls) {
           this.objectUrls.push(decoded.urls.previewUrl, decoded.urls.downloadUrl);
         }
+        this.inboundMessageCount += 1;
         this.deps.onChatItemAdd(decoded.chatItem);
         break;
       }
       case FrameType.FileMeta: {
+        if (this.inboundMessageCount >= transferConfig.maxInboundMessages) {
+          throw new AppError("ERR_QUOTA_EXCEEDED", true, "Inbound message limit exceeded");
+        }
         const obj = parseJsonRecord(plaintext);
         if (
           !obj ||
@@ -216,6 +229,7 @@ export class FileTransferEngine {
           break;
         }
         this.receiver.handleOfferMeta(obj as unknown as FileMetaPayload);
+        this.inboundMessageCount += 1;
         break;
       }
       case FrameType.FileAccept: {
