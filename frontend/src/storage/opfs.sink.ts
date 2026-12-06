@@ -2,6 +2,7 @@ import { appConfig } from "@/config/app.config";
 import { transferConfig } from "@/config/transfer.config";
 import { StreamingSha256 } from "@/crypto/sha256";
 import { AppError } from "@/errors/appError";
+import { BufferedStreamWriter } from "@/storage/bufferedStreamWriter";
 import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { sanitizeFilename, triggerOctetStreamDownload } from "@/storage/sanitize";
 import type { FileSink } from "@/storage/sink.interface";
@@ -25,6 +26,7 @@ export async function clearAllOpfsResumeFiles(): Promise<void> {
 }
 
 export class OpfsResumeSink implements FileSink {
+  private readonly streamBuf: BufferedStreamWriter;
   private readonly writer: OrderedChunkWriter;
   private writableClosed = false;
   private exported = false;
@@ -38,9 +40,13 @@ export class OpfsResumeSink implements FileSink {
     private readonly expectedSize: number,
     readonly initialBytes: number,
   ) {
-    this.writer = new OrderedChunkWriter(async (chunk) => {
-      await this.writable.write(chunk as Uint8Array<ArrayBuffer>);
-    });
+    this.streamBuf = new BufferedStreamWriter(
+      async (merged) => {
+        await this.writable.write(merged as Uint8Array<ArrayBuffer>);
+      },
+      transferConfig.diskWriteBufferBytes,
+    );
+    this.writer = new OrderedChunkWriter((chunk) => this.streamBuf.push(chunk));
   }
 
   static async create(
@@ -85,6 +91,7 @@ export class OpfsResumeSink implements FileSink {
   private async ensureWritableClosed(): Promise<void> {
     if (this.writableClosed) return;
     this.writableClosed = true;
+    await this.streamBuf.flush();
     await this.writable.close();
   }
 
@@ -151,6 +158,7 @@ export class OpfsResumeSink implements FileSink {
   }
 
   async abort(): Promise<void> {
+    this.streamBuf.clear();
     this.writer.clear();
     if (!this.writableClosed) {
       this.writableClosed = true;

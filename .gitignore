@@ -17,6 +17,8 @@ node_modules/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/playwright-report/
+frontend/test-results/
 *.tsbuildinfo
 
 # Backend (Go binaries & build artifacts)
@@ -32,3 +34,4 @@ server/data/
 data/
 test/
 promo/
+bench/

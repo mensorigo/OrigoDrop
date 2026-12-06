@@ -78,6 +78,7 @@ type RelayConfig struct {
 	IPDailyBytes        int64
 	GlobalDailyBytes    int64
 	WriteTimeout        time.Duration
+	WriteQueueSize      int
 }
 
 type RateLimitConfig struct {
@@ -162,6 +163,7 @@ func Load() Config {
 			IPDailyBytes:        envInt64("RELAY_IP_DAILY_BYTES", 2*1024*1024*1024),
 			GlobalDailyBytes:    envInt64("RELAY_GLOBAL_DAILY_BYTES", 50*1024*1024*1024),
 			WriteTimeout:        envDuration("RELAY_WRITE_TIMEOUT", 5*time.Second),
+			WriteQueueSize:      envInt("RELAY_WRITE_QUEUE_SIZE", 32),
 		},
 		TURN: TURNConfig{
 			URLs:     envCSV("TURN_URLS", nil),

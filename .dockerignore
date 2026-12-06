@@ -13,6 +13,8 @@ LIVE_DROP_DESIGN.md
 frontend/node_modules
 frontend/dist
 frontend/.vite
+frontend/playwright-report
+frontend/test-results
 server/dist/assets
 server/dist/icons
 server/dist/sw-stream.js
@@ -22,3 +24,4 @@ server/origodrop.exe
 data
 test
 promo
+bench

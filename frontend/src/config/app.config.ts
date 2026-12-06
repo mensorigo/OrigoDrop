@@ -32,12 +32,12 @@ function envLogLevel(): LogLevel {
 
 export const appConfig: AppConfig = {
   logLevel: envLogLevel(),
-  p2pChunkBytes: envNumber("VITE_P2P_CHUNK_BYTES", 32 * 1024),
+  p2pChunkBytes: envNumber("VITE_P2P_CHUNK_BYTES", 128 * 1024),
   relayChunkBytes: envNumber("VITE_RELAY_CHUNK_BYTES", 256 * 1024),
-  highWaterMarkBytes: envNumber("VITE_HIGH_WATER_BYTES", 4 * 1024 * 1024),
-  lowWaterMarkBytes: envNumber("VITE_LOW_WATER_BYTES", 1024 * 1024),
-  recvWindowBytes: envNumber("VITE_RECV_WINDOW_BYTES", 8 * 1024 * 1024),
-  creditStepBytes: envNumber("VITE_CREDIT_STEP_BYTES", 2 * 1024 * 1024),
+  highWaterMarkBytes: envNumber("VITE_HIGH_WATER_BYTES", 8 * 1024 * 1024),
+  lowWaterMarkBytes: envNumber("VITE_LOW_WATER_BYTES", 2 * 1024 * 1024),
+  recvWindowBytes: envNumber("VITE_RECV_WINDOW_BYTES", 16 * 1024 * 1024),
+  creditStepBytes: envNumber("VITE_CREDIT_STEP_BYTES", 4 * 1024 * 1024),
   autoReceiveMaxBytes: envNumber("VITE_AUTO_RECEIVE_MAX_BYTES", 50 * 1024 * 1024),
   maxFileBytes: envNumber("VITE_MAX_FILE_BYTES", 100 * 1024 * 1024 * 1024),
   sessionMemoryMaxBytes: envNumber("VITE_SESSION_MEMORY_MAX_BYTES", 1024 * 1024 * 1024),
@@ -45,7 +45,7 @@ export const appConfig: AppConfig = {
   reconnectEnabled: envBool("VITE_ENABLE_RECONNECT", true),
   iceRestartEnabled: envBool("VITE_ENABLE_ICE_RESTART", true),
   manualSasEnabled: envBool("VITE_ENABLE_MANUAL_SAS", false),
-  appVersion: envString("VITE_APP_VERSION", "v1.2.14"),
+  appVersion: envString("VITE_APP_VERSION", "v1.2.15"),
   githubUrl: envString("VITE_GITHUB_URL", "https://github.com/mensorigo/OrigoDrop"),
   feedbackUrl: envString("VITE_FEEDBACK_URL", "https://github.com/mensorigo/OrigoDrop/issues"),
 };

@@ -198,10 +198,15 @@ export class FileSender {
           } catch (readErr) {
             throw new AppError("ERR_FILE_READ_FAILED", true, readErr);
           }
-          hasher.update(prefixBuf);
-          hashOffset = hashEnd;
+            hasher.update(prefixBuf);
+            hashOffset = hashEnd;
         }
       }
+
+      const readBatchSize = Math.max(chunkSize, transferConfig.fileReadBatchBytes);
+      let batchStart = 0;
+      let batchEnd = 0;
+      let batchBuf: Uint8Array | null = null;
 
       while (offset < entry.file.size) {
         if (entry.credits.isAborted) return;
@@ -213,12 +218,16 @@ export class FileSender {
         if (!pinnedCh.isOpen()) throw new AppError("ERR_NETWORK_FAILED", true);
 
         const end = Math.min(offset + chunkSize, entry.file.size);
-        let sliceBuf: Uint8Array;
-        try {
-          sliceBuf = new Uint8Array(await entry.file.slice(offset, end).arrayBuffer());
-        } catch (readErr) {
-          throw new AppError("ERR_FILE_READ_FAILED", true, readErr);
+        if (!batchBuf || offset < batchStart || end > batchEnd) {
+          batchStart = offset;
+          batchEnd = Math.min(offset + readBatchSize, entry.file.size);
+          try {
+            batchBuf = new Uint8Array(await entry.file.slice(batchStart, batchEnd).arrayBuffer());
+          } catch (readErr) {
+            throw new AppError("ERR_FILE_READ_FAILED", true, readErr);
+          }
         }
+        const sliceBuf = batchBuf.subarray(offset - batchStart, end - batchStart);
         hasher.update(sliceBuf);
         const isLast = end >= entry.file.size ? 1 : 0;
         const encrypted = await cipher.encryptFrame(

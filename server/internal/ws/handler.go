@@ -20,25 +20,134 @@ import (
 	"origodrop/server/internal/room"
 )
 
+type outboundFrame struct {
+	msgType websocket.MessageType
+	data    []byte
+}
+
 type wsConnWrapper struct {
-	conn *websocket.Conn
-	mu   sync.Mutex
+	conn         *websocket.Conn
+	writeCh      chan outboundFrame
+	done         chan struct{}
+	loopDone     chan struct{}
+	closeOnce    sync.Once
+	writeTimeout time.Duration
+	closeCode    int
+	closeReason  string
+	closeNowOnly bool
+}
+
+func newWSConnWrapper(conn *websocket.Conn, queueSize int, writeTimeout time.Duration) *wsConnWrapper {
+	if queueSize <= 0 {
+		queueSize = 32
+	}
+	if writeTimeout <= 0 {
+		writeTimeout = 5 * time.Second
+	}
+	w := &wsConnWrapper{
+		conn:         conn,
+		writeCh:      make(chan outboundFrame, queueSize),
+		done:         make(chan struct{}),
+		loopDone:     make(chan struct{}),
+		writeTimeout: writeTimeout,
+	}
+	go w.writeLoop()
+	return w
+}
+
+func (w *wsConnWrapper) writeLoop() {
+	defer close(w.loopDone)
+	for {
+		select {
+		case msg := <-w.writeCh:
+			if !w.writeOne(msg, w.writeTimeout) {
+				w.signalStop(0, "", true)
+				_ = w.conn.CloseNow()
+				return
+			}
+		case <-w.done:
+			if !w.closeNowOnly {
+				w.drainTextFrames()
+				_ = w.conn.Close(websocket.StatusCode(w.closeCode), w.closeReason)
+			} else {
+				_ = w.conn.CloseNow()
+			}
+			return
+		}
+	}
+}
+
+func (w *wsConnWrapper) writeOne(msg outboundFrame, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return w.conn.Write(ctx, msg.msgType, msg.data) == nil
+}
+
+func (w *wsConnWrapper) drainTextFrames() {
+	for i := 0; i < 8; i++ {
+		select {
+		case msg := <-w.writeCh:
+			if msg.msgType == websocket.MessageText {
+				if !w.writeOne(msg, 250*time.Millisecond) {
+					return
+				}
+			}
+		default:
+			return
+		}
+	}
+}
+
+func (w *wsConnWrapper) signalStop(code int, reason string, closeNowOnly bool) {
+	w.closeOnce.Do(func() {
+		w.closeCode = code
+		w.closeReason = reason
+		w.closeNowOnly = closeNowOnly
+		close(w.done)
+	})
+}
+
+func (w *wsConnWrapper) enqueue(ctx context.Context, msgType websocket.MessageType, data []byte) error {
+	select {
+	case <-w.done:
+		return context.Canceled
+	default:
+	}
+	select {
+	case <-w.done:
+		return context.Canceled
+	case <-ctx.Done():
+		return ctx.Err()
+	case w.writeCh <- outboundFrame{msgType: msgType, data: data}:
+		return nil
+	}
 }
 
 func (w *wsConnWrapper) SendText(ctx context.Context, data []byte) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.conn.Write(ctx, websocket.MessageText, data)
+	return w.enqueue(ctx, websocket.MessageText, data)
 }
 
 func (w *wsConnWrapper) SendBinary(ctx context.Context, data []byte) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.conn.Write(ctx, websocket.MessageBinary, data)
+	return w.enqueue(ctx, websocket.MessageBinary, data)
 }
 
 func (w *wsConnWrapper) Close(code int, reason string) error {
-	return w.conn.Close(websocket.StatusCode(code), reason)
+	w.signalStop(code, reason, false)
+	select {
+	case <-w.loopDone:
+	case <-time.After(500 * time.Millisecond):
+		_ = w.conn.CloseNow()
+	}
+	return nil
+}
+
+func (w *wsConnWrapper) StopNow() {
+	w.signalStop(0, "", true)
+	select {
+	case <-w.loopDone:
+	case <-time.After(250 * time.Millisecond):
+		_ = w.conn.CloseNow()
+	}
 }
 
 type Handler struct {
@@ -99,7 +208,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	conn.SetReadLimit(h.cfg.Relay.MaxFrameBytes)
-	wrapper := &wsConnWrapper{conn: conn}
+	wrapper := newWSConnWrapper(conn, h.cfg.Relay.WriteQueueSize, h.cfg.Relay.WriteTimeout)
+	defer wrapper.StopNow()
 
 	reconnectSlot := ""
 	reconnectToken := ""

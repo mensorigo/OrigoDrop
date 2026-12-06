@@ -40,7 +40,7 @@
 
 ## 快速开始
 
-环境要求：`Node.js 20+`、`Go 1.24+`
+环境要求：`Node.js 20+`、`Go 1.27+`
 
 ### 本地开发
 
@@ -93,7 +93,7 @@ docker compose up -d --build
 | `STUN_SERVERS` | STUN 服务器列表（逗号分隔，默认国内 + 双栈） | 4 个 STUN |
 | `TURN_URLS` / `TURN_SECRET` | 可选 TURN 服务与 RFC 8489 动态 HMAC 密钥（`TURN_TTL` 默认 `6h`） | 空 |
 | `ADMIN_TOKEN` | 启用远程公告接口 `POST/DELETE /api/admin/notices` 的 Bearer 密钥（为空或少于 16 位则关闭） | 空 |
-| `VITE_APP_VERSION` | 前端构建时页脚显示版本号 | `v1.2.10` |
+| `VITE_APP_VERSION` | 前端构建时页脚显示版本号 | `v1.2.15` |
 
 > 生产环境请启用 HTTPS / WSS（WebCrypto 与 WebRTC 依赖安全上下文），并在反向代理中开启 WebSocket 转发。后端零断连升级可配合 `GET /healthz`（排空期间返回 `503`）与 Caddy/Nginx 蓝绿上游实现。常用部署模板见 [`.env.example`](.env.example)，GitHub Actions 单二进制自动部署见 [`docs/DEPLOY.md`](docs/DEPLOY.md)，更多参数见 [`server/internal/config/config.go`](server/internal/config/config.go)。
 

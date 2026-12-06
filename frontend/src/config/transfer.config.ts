@@ -5,6 +5,8 @@ export interface TransferConfig {
   readonly recvStallTimeoutMs: number;
   readonly speedSampleIntervalMs: number;
   readonly hashChunkBytes: number;
+  readonly diskWriteBufferBytes: number;
+  readonly fileReadBatchBytes: number;
   readonly maxTextChars: number;
   readonly defaultMaxCreditBytes: number;
   readonly maxPendingChunkBytes: number;
@@ -27,9 +29,11 @@ export const transferConfig: TransferConfig = {
   recvStallTimeoutMs: envNumber("VITE_RECV_STALL_TIMEOUT_MS", 20_000),
   speedSampleIntervalMs: envNumber("VITE_SPEED_SAMPLE_INTERVAL_MS", 400),
   hashChunkBytes: envNumber("VITE_HASH_CHUNK_BYTES", 1024 * 1024),
+  diskWriteBufferBytes: envNumber("VITE_DISK_WRITE_BUFFER_BYTES", 2 * 1024 * 1024),
+  fileReadBatchBytes: envNumber("VITE_FILE_READ_BATCH_BYTES", 2 * 1024 * 1024),
   maxTextChars: envNumber("VITE_MAX_TEXT_CHARS", 16_000),
-  defaultMaxCreditBytes: envNumber("VITE_DEFAULT_MAX_CREDIT_BYTES", 8 * 1024 * 1024),
-  maxPendingChunkBytes: envNumber("VITE_MAX_PENDING_CHUNK_BYTES", 16 * 1024 * 1024),
+  defaultMaxCreditBytes: envNumber("VITE_DEFAULT_MAX_CREDIT_BYTES", 16 * 1024 * 1024),
+  maxPendingChunkBytes: envNumber("VITE_MAX_PENDING_CHUNK_BYTES", 32 * 1024 * 1024),
   maxDuplicateFileSuffix: envNumber("VITE_MAX_DUPLICATE_FILE_SUFFIX", 9999),
   downloadUrlRevokeMs: envNumber("VITE_DOWNLOAD_URL_REVOKE_MS", 15_000),
   swReadyTimeoutMs: envNumber("VITE_SW_READY_TIMEOUT_MS", 5000),

@@ -1,5 +1,6 @@
 import { transferConfig } from "@/config/transfer.config";
 import { AppError } from "@/errors/appError";
+import { BufferedStreamWriter } from "@/storage/bufferedStreamWriter";
 import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { sanitizeFilename } from "@/storage/sanitize";
 import type { FileSink, SavePickerWindow } from "@/storage/sink.interface";
@@ -17,6 +18,7 @@ async function fileExistsInDirectory(
 }
 
 export class FileSystemAccessSink implements FileSink {
+  private readonly streamBuf: BufferedStreamWriter;
   private readonly writer: OrderedChunkWriter;
 
   private constructor(
@@ -24,9 +26,13 @@ export class FileSystemAccessSink implements FileSink {
     readonly savedName: string,
     private readonly cleanupDir?: FileSystemDirectoryHandle,
   ) {
-    this.writer = new OrderedChunkWriter(async (chunk) => {
-      await this.writable.write(chunk as Uint8Array<ArrayBuffer>);
-    });
+    this.streamBuf = new BufferedStreamWriter(
+      async (merged) => {
+        await this.writable.write(merged as Uint8Array<ArrayBuffer>);
+      },
+      transferConfig.diskWriteBufferBytes,
+    );
+    this.writer = new OrderedChunkWriter((chunk) => this.streamBuf.push(chunk));
   }
 
   static async create(suggestedName: string): Promise<FileSystemAccessSink> {
@@ -73,11 +79,13 @@ export class FileSystemAccessSink implements FileSink {
   }
 
   async close(): Promise<void> {
+    await this.streamBuf.flush();
     this.writer.clear();
     await this.writable.close();
   }
 
   async abort(): Promise<void> {
+    this.streamBuf.clear();
     this.writer.clear();
     try {
       await this.writable.abort();

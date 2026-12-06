@@ -1,17 +1,19 @@
 {
   "name": "origodrop-frontend",
   "private": true,
-  "version": "1.2.14",
+  "version": "1.2.15",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "vitest run",
+    "test": "vitest run src",
+    "test:e2e": "playwright test",
     "typecheck": "tsc -b --noEmit",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:style": "node scripts/check-style.mjs",
     "check:error-codes": "node scripts/check-error-codes.mjs",
-    "check": "npm run check:boundaries && npm run check:style && npm run check:error-codes"
+    "check:versions": "node scripts/check-versions.mjs",
+    "check": "npm run check:boundaries && npm run check:style && npm run check:error-codes && npm run check:versions"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.1.1",
@@ -29,6 +31,7 @@
     "tailwind-merge": "3.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/qrcode": "1.5.5",
     "@types/react": "18.3.18",
     "@types/react-dom": "18.3.1",
