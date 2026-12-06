@@ -60,6 +60,7 @@ type RoomConfig struct {
 	MaxTTL            time.Duration
 	ReconnectEnabled  bool
 	ICERestartEnabled bool
+	ManualSASEnabled  bool
 	GracePeriod       time.Duration
 	MaxMACFailures    int
 	BlacklistTTL      time.Duration
@@ -131,6 +132,7 @@ func Load() Config {
 			MaxTTL:            envDuration("ROOM_MAX_TTL", 6*time.Hour),
 			ReconnectEnabled:  envBool("ENABLE_RECONNECT", true),
 			ICERestartEnabled: envBool("ENABLE_ICE_RESTART", true),
+			ManualSASEnabled:  envBool("ENABLE_MANUAL_SAS", false),
 			GracePeriod:       envDuration("RECONNECT_GRACE_PERIOD", 20*time.Second),
 			MaxMACFailures:    envInt("MAX_MAC_FAILURES", 5),
 			BlacklistTTL:      envDuration("BLACKLIST_TTL", 6*time.Hour),

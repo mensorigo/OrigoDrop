@@ -93,6 +93,7 @@ func main() {
 		reconnectSvc.Enabled(),
 		reconnectSvc.GracePeriod().Milliseconds(),
 		cfg.Room.ICERestartEnabled,
+		cfg.Room.ManualSASEnabled,
 	)))
 	mux.Handle("GET /api/stats", readLimiter.Middleware(extractor)(handler.GetStats(statStore, roomMgr)))
 	mux.Handle("POST /api/stats/visit", limiter.Middleware(extractor)(handler.RecordVisitStat(statStore, roomMgr)))

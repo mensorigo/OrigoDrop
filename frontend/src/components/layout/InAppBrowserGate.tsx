@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, Copy, ExternalLink } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Copy, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -84,13 +84,14 @@ export function InAppBrowserGate({ onContinue }: InAppBrowserGateProps) {
 
           <Button
             type="button"
-            tone="ghost"
-            size="sm"
-            className="w-full"
+            tone="neutral"
+            size="lg"
+            className="w-full justify-center text-foreground/90"
             disabled={joining}
             onClick={() => void handleContinue()}
           >
-            {t("notice.inAppGateContinue")}
+            <span>{t("notice.inAppGateContinue")}</span>
+            <ArrowRight className="h-4 w-4 shrink-0" />
           </Button>
         </div>
       </Card>

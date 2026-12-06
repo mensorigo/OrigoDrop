@@ -43,6 +43,7 @@ export function App() {
     roomCreatedAt,
     sasCode,
     verifySynced,
+    manualSasEnabled,
     messages,
     lastError,
     lastSaveResult,
@@ -68,6 +69,7 @@ export function App() {
     roomId: identity?.roomId ?? null,
     roomState,
     verifySynced,
+    manualSasEnabled,
     hasMessages: messages.length > 0,
     onSignalVerifyReady: signalVerifyReady,
     onHandshakeTimeout: abortHandshakeTimeout,
@@ -246,7 +248,9 @@ export function App() {
                 roomState={roomState}
                 verificationPhase={verificationPhase}
                 sasCode={sasCode}
+                manualSasEnabled={manualSasEnabled}
                 identity={identity}
+                onConfirmSas={signalVerifyReady}
                 onKickAndReset={() => wrapAction(kickAndReset)}
                 onLeave={leaveRoom}
                 onExitComplete={notifyExitComplete}

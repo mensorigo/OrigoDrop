@@ -85,6 +85,7 @@ export interface FileMetaPayload {
 
 export interface FileAcceptPayload {
   fileId: string;
+  resumeOffset?: number;
 }
 
 export interface CreditAckPayload {
@@ -96,6 +97,7 @@ export interface CreditAckPayload {
 export interface FileCompletePayload {
   fileId: string;
   totalBytes: number;
+  sha256?: string;
 }
 
 export interface TextPayload {

@@ -10,6 +10,7 @@ export interface RuntimeTransportConfig {
   reconnectEnabled: boolean;
   reconnectGraceMs: number;
   iceRestartEnabled: boolean;
+  manualSasEnabled: boolean;
 }
 
 export interface RoomSignalResume {
@@ -62,6 +63,7 @@ export async function fetchRuntimeTransportConfig(
         reconnectEnabled?: boolean;
         reconnectGraceMs?: number;
         iceRestartEnabled?: boolean;
+        manualSasEnabled?: boolean;
       };
       return {
         iceServers: json.iceServers,
@@ -69,6 +71,7 @@ export async function fetchRuntimeTransportConfig(
         reconnectEnabled: Boolean(json.reconnectEnabled),
         reconnectGraceMs: json.reconnectGraceMs ?? 0,
         iceRestartEnabled: json.iceRestartEnabled ?? true,
+        manualSasEnabled: Boolean(json.manualSasEnabled),
       };
     }
   } catch {
@@ -83,6 +86,7 @@ export async function fetchRuntimeTransportConfig(
     reconnectEnabled: appConfig.reconnectEnabled,
     reconnectGraceMs: transportConfig.fallbackReconnectGraceMs,
     iceRestartEnabled: appConfig.iceRestartEnabled,
+    manualSasEnabled: appConfig.manualSasEnabled,
   };
 }
 

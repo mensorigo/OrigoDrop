@@ -17,7 +17,9 @@ export interface WaitingRoomViewProps {
   roomState: RoomState;
   verificationPhase: VerificationPhase;
   sasCode: string | null;
+  manualSasEnabled?: boolean;
   identity: DerivedIdentity;
+  onConfirmSas?: () => void;
   onKickAndReset: () => Promise<void>;
   onLeave: () => void;
   onExitComplete: () => void;
@@ -28,13 +30,20 @@ export function WaitingRoomView({
   roomState,
   verificationPhase,
   sasCode,
+  manualSasEnabled = false,
   identity,
+  onConfirmSas,
   onKickAndReset,
   onLeave,
   onExitComplete,
 }: WaitingRoomViewProps) {
   const { t } = useTranslation();
   const [recreating, setRecreating] = useState(false);
+  const [sasConfirmed, setSasConfirmed] = useState(false);
+
+  useEffect(() => {
+    setSasConfirmed(false);
+  }, [sasCode]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const wasExitingRef = useRef(false);
@@ -188,6 +197,32 @@ export function WaitingRoomView({
           sasCode={sasCode}
           onRecreate={handleRecreate}
         />
+      )}
+
+      {manualSasEnabled && roomState === "ready" && sasCode && !isVerified && !isBroken && (
+        <div className="mt-4 flex flex-col items-center justify-between gap-3 rounded-2xl border border-foreground/15 bg-card/85 p-4 shadow-sm backdrop-blur-md sm:flex-row">
+          <div className="flex items-center gap-3">
+            <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-500" />
+            <div>
+              <div className="text-xs text-muted-foreground">{t("notice.sasConfirmTitle")}</div>
+              <div className="font-mono text-lg font-semibold tracking-widest text-foreground">
+                {sasCode}
+              </div>
+            </div>
+          </div>
+          <Button
+            type="button"
+            tone="primary"
+            size="md"
+            disabled={sasConfirmed}
+            onClick={() => {
+              setSasConfirmed(true);
+              onConfirmSas?.();
+            }}
+          >
+            {sasConfirmed ? t("notice.sasConfirmWaiting") : t("notice.sasConfirmBtn")}
+          </Button>
+        </div>
       )}
 
       <NoticeBanner

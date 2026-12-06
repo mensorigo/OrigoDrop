@@ -1,9 +1,11 @@
 import { appConfig } from "@/config/app.config";
 import { transferConfig } from "@/config/transfer.config";
 import { toHex } from "@/crypto/derive";
+import { StreamingSha256 } from "@/crypto/sha256";
 import { AppError } from "@/errors/appError";
 import { MemoryBlobSink } from "@/storage/blob.sink";
 import { FileSystemAccessSink } from "@/storage/fsa.sink";
+import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
 import { sanitizeFilename } from "@/storage/sanitize";
 import {
   supportsDirectoryPicker,
@@ -43,6 +45,8 @@ interface SaveBatchTracker {
 interface ActiveRecvFile {
   meta: FileMetaPayload;
   sink: FileSink;
+  hasher: StreamingSha256;
+  hashWriter: OrderedChunkWriter;
   receivedBytes: number;
   lastAckedBytes: number;
   lastProgress: number;
@@ -80,6 +84,7 @@ export class FileReceiver {
     this.offeredFiles.clear();
     for (const recv of this.activeRecvFiles.values()) {
       this.clearStallTimer(recv);
+      recv.hashWriter.clear();
       void recv.sink.abort();
     }
     this.activeRecvFiles.clear();
@@ -89,6 +94,7 @@ export class FileReceiver {
   failAllActive(): void {
     for (const [fileId, recv] of this.activeRecvFiles.entries()) {
       this.clearStallTimer(recv);
+      recv.hashWriter.clear();
       void recv.sink.abort();
       this.deps.onFileItemUpdate(fileId, { status: "failed" });
     }
@@ -222,6 +228,7 @@ export class FileReceiver {
 
     try {
       await recv.sink.writeChunk(seq, plaintext);
+      await recv.hashWriter.push(seq, plaintext);
     } catch (err) {
       await this.cleanupRecv(fileIdHex, true);
       this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
@@ -255,7 +262,12 @@ export class FileReceiver {
 
     let savedOk = false;
     try {
-      if (comp.totalBytes !== recv.meta.size || recv.sink.bytesWritten() !== recv.meta.size) {
+      const shaOk = !comp.sha256 || recv.hasher.digestHex() === comp.sha256;
+      if (
+        comp.totalBytes !== recv.meta.size ||
+        recv.sink.bytesWritten() !== recv.meta.size ||
+        !shaOk
+      ) {
         await recv.sink.abort();
         this.deps.onFileItemUpdate(comp.fileId, { status: "failed" });
       } else {
@@ -268,9 +280,12 @@ export class FileReceiver {
       throw err;
     } finally {
       this.clearStallTimer(recv);
+      recv.hashWriter.clear();
       this.sessionMemUsed = Math.max(0, this.sessionMemUsed - recv.addedMemoryBytes);
       this.activeRecvFiles.delete(comp.fileId);
-      this.offeredFiles.delete(comp.fileId);
+      if (savedOk) {
+        this.offeredFiles.delete(comp.fileId);
+      }
       this.recordBatchOutcome(recv.batch, savedOk);
     }
   }
@@ -302,9 +317,15 @@ export class FileReceiver {
   ): Promise<void> {
     const fileIdBytes = hexToBytes(meta.fileId);
     this.sessionMemUsed += addedMemoryBytes;
+    const hasher = new StreamingSha256();
+    const hashWriter = new OrderedChunkWriter((chunk) => {
+      hasher.update(chunk);
+    });
     const recv: ActiveRecvFile = {
       meta,
       sink,
+      hasher,
+      hashWriter,
       receivedBytes: 0,
       lastAckedBytes: 0,
       lastProgress: 0,
@@ -372,6 +393,7 @@ export class FileReceiver {
     const recv = this.activeRecvFiles.get(fileIdHex);
     if (!recv) return;
     this.clearStallTimer(recv);
+    recv.hashWriter.clear();
     this.activeRecvFiles.delete(fileIdHex);
     this.sessionMemUsed = Math.max(0, this.sessionMemUsed - recv.addedMemoryBytes);
     if (abortSink) {

@@ -30,6 +30,7 @@ type ICEResponse struct {
 	ReconnectEnabled  bool        `json:"reconnectEnabled"`
 	ReconnectGraceMs  int64       `json:"reconnectGraceMs"`
 	ICERestartEnabled bool        `json:"iceRestartEnabled"`
+	ManualSASEnabled  bool        `json:"manualSasEnabled"`
 }
 
 func hasAnyScheme(raw string, schemes ...string) bool {
@@ -122,6 +123,7 @@ func ICE(
 	reconnectEnabled bool,
 	reconnectGraceMs int64,
 	iceRestartEnabled bool,
+	manualSasEnabled bool,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -137,6 +139,7 @@ func ICE(
 			ReconnectEnabled:  reconnectEnabled,
 			ReconnectGraceMs:  reconnectGraceMs,
 			ICERestartEnabled: iceRestartEnabled,
+			ManualSASEnabled:  manualSasEnabled,
 		})
 	}
 }

@@ -284,4 +284,34 @@ describe("FileReceiver", () => {
     expect(lastSink?.closed).toBe(false);
     expect(updates.some((u) => u.patch.status === "failed")).toBe(true);
   });
+
+  it("aborts and fails when FileComplete SHA-256 digest does not match received bytes", async () => {
+    const updates: Array<{ fileId: string; patch: Partial<FileChatItem> }> = [];
+    const receiver = new FileReceiver({
+      sendControlFrame: async () => {},
+      onChatItemAdd: () => {},
+      onFileItemUpdate: (fileId, patch) => updates.push({ fileId, patch }),
+    });
+
+    const fileId = "34343434343434343434343434343434";
+    receiver.handleOfferMeta({
+      fileId,
+      name: "hashcheck.bin",
+      size: 6,
+      totalChunks: 2,
+      chunkSize: 3,
+    });
+    await receiver.acceptFile(fileId);
+    await receiver.handleChunk(1, hexToBytes(fileId), new Uint8Array([4, 5, 6]));
+    await receiver.handleChunk(0, hexToBytes(fileId), new Uint8Array([1, 2, 3]));
+    await receiver.handleComplete({
+      fileId,
+      totalBytes: 6,
+      sha256: "0000000000000000000000000000000000000000000000000000000000000000",
+    });
+
+    expect(lastSink?.aborted).toBe(true);
+    expect(lastSink?.closed).toBe(false);
+    expect(updates.some((u) => u.patch.status === "failed")).toBe(true);
+  });
 });

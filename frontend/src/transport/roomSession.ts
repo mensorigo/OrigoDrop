@@ -36,6 +36,7 @@ export interface RoomSessionCallbacks {
   onTransportStateChange: (next: TransportState) => void;
   onSasCodeChange: (sas: string | null) => void;
   onVerifySyncedChange: (synced: boolean) => void;
+  onManualSasChange?: (enabled: boolean) => void;
   onError: (err: AppError) => void;
   onTransferAbort?: () => void;
   onDissolved: (code: ErrorCode) => void;
@@ -145,6 +146,7 @@ export class RoomSession {
     this.iceServers = runtimeCfg.iceServers;
     this.relayEnabled = runtimeCfg.relayEnabled;
     this.iceRestartEnabled = appConfig.iceRestartEnabled && runtimeCfg.iceRestartEnabled;
+    this.callbacks.onManualSasChange?.(appConfig.manualSasEnabled || runtimeCfg.manualSasEnabled);
     this.reconnect.configure({
       enabled: appConfig.reconnectEnabled && runtimeCfg.reconnectEnabled,
       graceMs: runtimeCfg.reconnectGraceMs,

@@ -3,7 +3,7 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-ARG VITE_APP_VERSION=v1.2.8
+ARG VITE_APP_VERSION=v1.2.9
 ARG VITE_GITHUB_URL=https://github.com/mensorigo/OrigoDrop
 ARG VITE_FEEDBACK_URL=https://github.com/mensorigo/OrigoDrop/issues
 ENV VITE_APP_VERSION=$VITE_APP_VERSION

@@ -24,6 +24,7 @@ export interface UseRoomFlowParams {
   roomId: string | null;
   roomState: RoomState;
   verifySynced: boolean;
+  manualSasEnabled?: boolean;
   hasMessages: boolean;
   onSignalVerifyReady: () => void;
   onHandshakeTimeout: () => void;
@@ -40,6 +41,7 @@ export function useRoomFlow({
   roomId,
   roomState,
   verifySynced,
+  manualSasEnabled = false,
   hasMessages,
   onSignalVerifyReady,
   onHandshakeTimeout,
@@ -48,6 +50,7 @@ export function useRoomFlow({
   const [verificationPhase, setVerificationPhase] = useState<VerificationPhase>("connecting");
 
   const enteredRoomRef = useRef(false);
+  const reverifyPendingRef = useRef(false);
   const verifyingStartedAtRef = useRef<number | null>(null);
   const verifiedStartedAtRef = useRef<number | null>(null);
   const sentVerifyReadyRef = useRef(false);
@@ -61,6 +64,7 @@ export function useRoomFlow({
 
   useEffect(() => {
     enteredRoomRef.current = false;
+    reverifyPendingRef.current = false;
     verifyingStartedAtRef.current = null;
     verifiedStartedAtRef.current = null;
     sentVerifyReadyRef.current = false;
@@ -71,6 +75,7 @@ export function useRoomFlow({
   useEffect(() => {
     if (!hasIdentity) {
       enteredRoomRef.current = false;
+      reverifyPendingRef.current = false;
       verifyingStartedAtRef.current = null;
       verifiedStartedAtRef.current = null;
       sentVerifyReadyRef.current = false;
@@ -79,9 +84,19 @@ export function useRoomFlow({
       return;
     }
 
-    if (hasMessages || (enteredRoomRef.current && (roomState === "reconnecting" || roomState === "negotiating_key" || roomState === "ready"))) {
+    if (
+      hasMessages ||
+      (enteredRoomRef.current &&
+        (roomState === "reconnecting" || roomState === "negotiating_key" || roomState === "ready"))
+    ) {
       enteredRoomRef.current = true;
       setEnteredRoom(true);
+      if (roomState === "reconnecting" || roomState === "negotiating_key") {
+        reverifyPendingRef.current = true;
+      } else if (roomState === "ready" && reverifyPendingRef.current && !manualSasEnabled) {
+        reverifyPendingRef.current = false;
+        onSignalVerifyReady();
+      }
       return;
     }
 
@@ -143,6 +158,13 @@ export function useRoomFlow({
           }, handshakeRemaining),
         );
       } else {
+        if (manualSasEnabled) {
+          return () => {
+            for (const id of timers) {
+              clearTimeout(id);
+            }
+          };
+        }
         const waitReadyMs = instant ? 0 : Math.max(0, TOTAL_VERIFYING_MS - elapsed);
 
         if (!sentVerifyReadyRef.current) {
@@ -179,6 +201,7 @@ export function useRoomFlow({
     roomId,
     roomState,
     verifySynced,
+    manualSasEnabled,
     hasMessages,
     onSignalVerifyReady,
     onHandshakeTimeout,

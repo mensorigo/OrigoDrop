@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { appConfig } from "@/config/app.config";
 import { parseSecretString } from "@/crypto/crockford";
 import {
   deriveIdentity,
@@ -28,6 +29,7 @@ export interface UseOrigoDropResult {
   roomCreatedAt: number | null;
   sasCode: string | null;
   verifySynced: boolean;
+  manualSasEnabled: boolean;
   messages: ChatItem[];
   lastError: AppError | null;
   lastSaveResult: SaveResultNotice | null;
@@ -56,6 +58,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
   const [roomCreatedAt, setRoomCreatedAt] = useState<number | null>(null);
   const [sasCode, setSasCode] = useState<string | null>(null);
   const [verifySynced, setVerifySynced] = useState(false);
+  const [manualSasEnabled, setManualSasEnabled] = useState(appConfig.manualSasEnabled);
   const [messages, setMessages] = useState<ChatItem[]>([]);
   const [lastError, setLastError] = useState<AppError | null>(null);
   const [lastSaveResult, setLastSaveResult] = useState<SaveResultNotice | null>(null);
@@ -99,6 +102,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
         onTransportStateChange: setTransportState,
         onSasCodeChange: setSasCode,
         onVerifySyncedChange: setVerifySynced,
+        onManualSasChange: setManualSasEnabled,
         onError: setLastError,
         onTransferAbort: () => transferRef.current?.failActiveTransfers(),
         onDissolved: (code) => resetSessionToEntry(code),
@@ -360,6 +364,7 @@ export function useOrigoDrop(): UseOrigoDropResult {
     roomCreatedAt,
     sasCode,
     verifySynced,
+    manualSasEnabled,
     messages,
     lastError,
     lastSaveResult,
