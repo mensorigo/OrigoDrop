@@ -131,4 +131,52 @@ describe("RoomSession protocol guardrails", () => {
     expect(dissolved).toEqual([]);
     session.destroy();
   });
+
+  it("sends resume credentials in first frame instead of query string and stops reconnect when replaced", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          iceServers: [],
+          relayEnabled: true,
+          reconnectEnabled: true,
+          reconnectGraceMs: 20_000,
+        }),
+      })),
+    );
+    const dissolved: ErrorCode[] = [];
+    const session = new RoomSession({
+      onRoomStateChange: () => {},
+      onTransportStateChange: () => {},
+      onSasCodeChange: () => {},
+      onVerifySyncedChange: () => {},
+      onError: () => {},
+      onDissolved: (code) => dissolved.push(code),
+      onAppFrame: async () => {},
+    });
+
+    await session.connect(TEST_IDENTITY, {
+      slot: "host",
+      token: "secret-resume-token",
+      wasPaired: true,
+    });
+    const ws = FakeWebSocket.instances[0];
+    expect(ws.url).toContain("?resume=1");
+    expect(ws.url).not.toContain("secret-resume-token");
+    expect(ws.url).not.toContain("slot=");
+    ws.onopen?.();
+    expect(ws.sent).toHaveLength(1);
+    expect(JSON.parse(ws.sent[0])).toEqual({
+      v: 1,
+      type: "resume",
+      slot: "host",
+      resumeToken: "secret-resume-token",
+    });
+
+    ws.onclose?.({ code: 1001, reason: "replaced" } as CloseEvent);
+    expect(dissolved).toEqual(["ERR_CONN_INTERRUPTED"]);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    session.destroy();
+  });
 });

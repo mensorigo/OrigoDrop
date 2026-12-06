@@ -18,11 +18,10 @@ import { useOrigoDrop } from "@/hooks/useOrigoDrop";
 import { useRoomFlow } from "@/hooks/useRoomFlow";
 import { useSiteStats } from "@/hooks/useSiteStats";
 import { isInAppBrowser } from "@/lib/browser";
+import { RoomStage } from "@/components/room/RoomStage";
 import { EntryView } from "@/views/EntryView";
 import { WaitingRoomView } from "@/views/WaitingRoomView";
 
-const loadRoomStage = () => import("@/components/room/RoomStage");
-const RoomStage = lazy(() => loadRoomStage().then((m) => ({ default: m.RoomStage })));
 const AboutView = lazy(() => import("@/views/AboutView").then((m) => ({ default: m.AboutView })));
 const TermsView = lazy(() => import("@/views/TermsView").then((m) => ({ default: m.TermsView })));
 
@@ -89,12 +88,6 @@ export function App() {
     if (saved === "light") return false;
     return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   });
-
-  useEffect(() => {
-    if (flowView === "lobby" || (restoringSession && resumedPairedSession)) {
-      void loadRoomStage();
-    }
-  }, [flowView, restoringSession, resumedPairedSession]);
 
   useEffect(() => {
     const onScroll = () => {
@@ -178,7 +171,7 @@ export function App() {
           <main className={isRoomStage ? "flex min-h-0 flex-1 flex-col" : "flex flex-1 flex-col"}>
             {inAppPendingSecret && !identity ? (
               <InAppBrowserGate onContinue={() => wrapAction(continueInAppBrowser)} />
-            ) : restoringSession && !identity ? (
+            ) : restoringSession && !resumedPairedSession && !identity ? (
               <ViewSkeleton />
             ) : subView === "about" ? (
               <Suspense fallback={<ViewSkeleton />}>
@@ -194,7 +187,8 @@ export function App() {
                   onBack={() => openSubView("none")}
                 />
               </Suspense>
-            ) : !identity || flowView === "entry" ? (
+            ) : (!identity && !(restoringSession && resumedPairedSession)) ||
+              flowView === "entry" ? (
               <EntryView
                 stats={siteStats}
                 onCreateRoom={() => wrapAction(createRoom)}
@@ -207,33 +201,31 @@ export function App() {
                 verificationPhase={verificationPhase}
                 sasCode={sasCode}
                 manualSasEnabled={manualSasEnabled}
-                identity={identity}
+                identity={identity!}
                 onConfirmSas={signalVerifyReady}
                 onKickAndReset={() => wrapAction(kickAndReset)}
                 onLeave={leaveRoom}
                 onExitComplete={notifyExitComplete}
               />
             ) : (
-              <Suspense fallback={<ViewSkeleton />}>
-                <RoomStage
-                  roomState={roomState}
-                  transportState={transportState}
-                  sasCode={sasCode}
-                  createdAt={roomCreatedAt}
-                  skipEntrance={resumedPairedSession}
-                  onLeave={leaveRoom}
-                  ready={roomState === "ready"}
-                  messages={messages}
-                  onSendText={(val) => wrapAction(() => sendText(val))}
-                  onSendFile={(f) => wrapAction(() => sendFile(f))}
-                  onAcceptFile={(id) => wrapAction(() => acceptOfferedFile(id))}
-                  onAcceptFiles={(ids) => wrapAction(() => acceptOfferedFiles(ids))}
-                  onDeleteMessage={deleteMessage}
-                  onMarkRead={markMessagesRead}
-                  getTransferMemoryBytes={getTransferMemoryBytes}
-                  onOpenExternalUrl={(url) => setPendingExternalUrl(url)}
-                />
-              </Suspense>
+              <RoomStage
+                roomState={roomState}
+                transportState={transportState}
+                sasCode={sasCode}
+                createdAt={roomCreatedAt}
+                skipEntrance={resumedPairedSession}
+                onLeave={leaveRoom}
+                ready={roomState === "ready"}
+                messages={messages}
+                onSendText={(val) => wrapAction(() => sendText(val))}
+                onSendFile={(f) => wrapAction(() => sendFile(f))}
+                onAcceptFile={(id) => wrapAction(() => acceptOfferedFile(id))}
+                onAcceptFiles={(ids) => wrapAction(() => acceptOfferedFiles(ids))}
+                onDeleteMessage={deleteMessage}
+                onMarkRead={markMessagesRead}
+                getTransferMemoryBytes={getTransferMemoryBytes}
+                onOpenExternalUrl={(url) => setPendingExternalUrl(url)}
+              />
             )}
           </main>
 

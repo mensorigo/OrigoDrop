@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"golang.org/x/time/rate"
 
 	"origodrop/server/internal/config"
 	"origodrop/server/internal/errs"
@@ -100,8 +101,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(h.cfg.Relay.MaxFrameBytes)
 	wrapper := &wsConnWrapper{conn: conn}
 
-	reconnectSlot := r.URL.Query().Get("slot")
-	reconnectToken := r.URL.Query().Get("token")
+	reconnectSlot := ""
+	reconnectToken := ""
+	if r.URL.Query().Get("resume") == "1" {
+		slot, token, ok := h.readResumeAuth(r.Context(), conn)
+		if !ok {
+			h.sendErrorAndClose(wrapper, errs.BadRequest)
+			return
+		}
+		reconnectSlot = slot
+		reconnectToken = token
+	}
 	joined, appErr := h.rooms.JoinWithResume(roomID, ipPrefix, wrapper, reconnectSlot, reconnectToken)
 	if appErr != nil {
 		h.sendErrorAndClose(wrapper, *appErr)
@@ -129,7 +139,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	if other := h.rooms.OtherPeer(joined.RoomID, joined.Peer.Slot); other != nil {
+	if other := h.rooms.OtherPeer(joined.RoomID, joined.Peer.Slot, joined.Peer.ID); other != nil {
 		h.sendEnvelope(other.Conn, room.Envelope{
 			V:         1,
 			Type:      "peer_joined",
@@ -155,10 +165,6 @@ func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, 
 	for {
 		msgType, data, err := peer.Conn.(*wsConnWrapper).conn.Read(ctx)
 		if err != nil {
-			status := websocket.CloseStatus(err)
-			if status == websocket.StatusNormalClosure {
-				intentionalLeave.Store(true)
-			}
 			return
 		}
 
@@ -225,7 +231,7 @@ func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, 
 				}
 			}
 		case "ecdh_pub", "key_confirm", "enc_signal":
-			if other := h.rooms.OtherPeer(roomID, peer.Slot); other != nil {
+			if other := h.rooms.OtherPeer(roomID, peer.Slot, peer.ID); other != nil {
 				h.forwardText(ctx, other.Conn, data)
 			}
 		}
@@ -239,12 +245,25 @@ func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room
 		return false
 	}
 
-	other := h.rooms.OtherPeer(roomID, sender.Slot)
+	other := h.rooms.OtherPeer(roomID, sender.Slot, sender.ID)
 	if other == nil {
 		if !sender.MsgRate.Allow() {
 			h.sendErrorAndClose(sender.Conn, errs.RateLimited)
 			return false
 		}
+		return true
+	}
+
+	rateLimiter, quotaOk := h.roomQuota.Consume(roomID, size)
+	if !h.waitRoomRate(ctx, rateLimiter, len(data)) {
+		return false
+	}
+	if !quotaOk {
+		if !sender.MsgRate.Allow() {
+			h.sendErrorAndClose(sender.Conn, errs.RateLimited)
+			return false
+		}
+		h.sendEnvelope(sender.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrQuotaExceeded})
 		return true
 	}
 
@@ -257,30 +276,6 @@ func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room
 		return true
 	}
 
-	rateLimiter, ok := h.roomQuota.Consume(roomID, size)
-	if !ok {
-		if !sender.MsgRate.Allow() {
-			h.sendErrorAndClose(sender.Conn, errs.RateLimited)
-			return false
-		}
-		h.sendEnvelope(sender.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrQuotaExceeded})
-		return true
-	}
-
-	if rateLimiter != nil {
-		billed := len(data)
-		minBilling := h.cfg.Relay.MinRateBillingBytes
-		if minBilling > 0 && billed < minBilling {
-			billed = minBilling
-		}
-		if burst := rateLimiter.Burst(); burst > 0 && billed > burst {
-			billed = burst
-		}
-		if err := rateLimiter.WaitN(ctx, billed); err != nil {
-			return false
-		}
-	}
-
 	writeCtx, cancel := context.WithTimeout(ctx, h.cfg.Relay.WriteTimeout)
 	defer cancel()
 	if err := other.Conn.SendBinary(writeCtx, data); err != nil {
@@ -288,6 +283,21 @@ func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room
 		return false
 	}
 	return true
+}
+
+func (h *Handler) waitRoomRate(ctx context.Context, limiter *rate.Limiter, frameBytes int) bool {
+	if limiter == nil {
+		return true
+	}
+	billed := frameBytes
+	minBilling := h.cfg.Relay.MinRateBillingBytes
+	if minBilling > 0 && billed < minBilling {
+		billed = minBilling
+	}
+	if burst := limiter.Burst(); burst > 0 && billed > burst {
+		billed = burst
+	}
+	return limiter.WaitN(ctx, billed) == nil
 }
 
 func (h *Handler) forwardText(ctx context.Context, target room.PeerConn, data []byte) {
@@ -338,6 +348,27 @@ func (h *Handler) sendErrorAndClose(conn room.PeerConn, appErr errs.AppError) {
 		Code: appErr.Code,
 	})
 	_ = conn.Close(appErr.WSCode, string(appErr.Code))
+}
+
+func (h *Handler) readResumeAuth(parent context.Context, conn *websocket.Conn) (string, string, bool) {
+	timeout := h.cfg.Relay.WriteTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	msgType, data, err := conn.Read(ctx)
+	if err != nil || msgType != websocket.MessageText {
+		return "", "", false
+	}
+	var env room.Envelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return "", "", false
+	}
+	if env.V != 1 || env.Type != "resume" || (env.Slot != "host" && env.Slot != "guest") || env.ResumeToken == "" {
+		return "", "", false
+	}
+	return env.Slot, env.ResumeToken, true
 }
 
 func (h *Handler) isOriginAllowed(r *http.Request) bool {

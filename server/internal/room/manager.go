@@ -56,7 +56,7 @@ func (m *Manager) SetOnRoomDestroyed(fn func(roomID string)) {
 	m.onDestroyed = fn
 }
 
-func (m *Manager) OtherPeer(roomID, selfSlot string) *Peer {
+func (m *Manager) OtherPeer(roomID, selfSlot, selfPeerID string) *Peer {
 	m.mu.RLock()
 	r, ok := m.rooms[roomID]
 	m.mu.RUnlock()
@@ -65,6 +65,9 @@ func (m *Manager) OtherPeer(roomID, selfSlot string) *Peer {
 	}
 	r.Mu.RLock()
 	defer r.Mu.RUnlock()
+	if !hasMatchingPeer(r, selfSlot, selfPeerID) {
+		return nil
+	}
 	for slot, p := range r.Peers {
 		if slot != selfSlot {
 			return p
@@ -184,6 +187,8 @@ func (m *Manager) JoinWithResume(roomID, ipPrefix string, conn PeerConn, reconne
 	}
 	if !restored {
 		r.VerifyReady = make(map[string]bool, 2)
+	} else if r.VerifyReady != nil {
+		delete(r.VerifyReady, slot)
 	}
 	if len(r.Peers) == 2 {
 		r.WasReady = true

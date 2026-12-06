@@ -339,6 +339,7 @@ export function useOrigoDrop() {
     setInAppPendingSecret,
     setRestoringSession,
     setResumedPairedSession,
+    setMessages,
     setLastError,
     connectWithIdentity,
     persistSnapshot,

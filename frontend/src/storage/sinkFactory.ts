@@ -62,7 +62,6 @@ export async function createReceiveSink(
     } catch {}
   }
   if (meta.size <= appConfig.autoReceiveMaxBytes) {
-    await assertBrowserStorageAvailable(meta.size);
     if (currentSessionMemUsed + meta.size > appConfig.sessionMemoryMaxBytes) {
       throw new AppError("ERR_STORAGE_FAILED", true, "Session memory limit exceeded");
     }

@@ -8,15 +8,26 @@ export class ServiceWorkerSink implements FileSink {
   private readonly writer: OrderedChunkWriter;
   private iframe: HTMLIFrameElement | null;
   private cancelled = false;
+  private doneResolver: (() => void) | null = null;
+  private doneRejecter: ((err: Error) => void) | null = null;
 
   private constructor(
     private readonly port: MessagePort,
     iframe: HTMLIFrameElement,
+    initialCancelled: boolean,
   ) {
     this.iframe = iframe;
+    this.cancelled = initialCancelled;
     this.port.onmessage = (event) => {
       if (event.data?.type === "CANCELLED") {
         this.cancelled = true;
+        this.doneRejecter?.(new AppError("ERR_STORAGE_FAILED", true, "Download cancelled by user"));
+        this.doneResolver = null;
+        this.doneRejecter = null;
+      } else if (event.data?.type === "DONE") {
+        this.doneResolver?.();
+        this.doneResolver = null;
+        this.doneRejecter = null;
       }
     };
     this.writer = new OrderedChunkWriter((chunk) => {
@@ -42,6 +53,7 @@ export class ServiceWorkerSink implements FileSink {
     const id = crypto.randomUUID();
     const channel = new MessageChannel();
     const safeName = sanitizeFilename(filename);
+    let cancelledEarly = false;
 
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(
@@ -52,6 +64,8 @@ export class ServiceWorkerSink implements FileSink {
         if (event.data?.type === "READY") {
           clearTimeout(timer);
           resolve();
+        } else if (event.data?.type === "CANCELLED") {
+          cancelledEarly = true;
         }
       };
       worker.postMessage(
@@ -65,7 +79,7 @@ export class ServiceWorkerSink implements FileSink {
     iframe.src = `/__origodrop_dl/${id}`;
     document.body.appendChild(iframe);
 
-    return new ServiceWorkerSink(channel.port1, iframe);
+    return new ServiceWorkerSink(channel.port1, iframe, cancelledEarly);
   }
 
   async writeChunk(seq: number, data: Uint8Array): Promise<void> {
@@ -83,11 +97,39 @@ export class ServiceWorkerSink implements FileSink {
       this.removeIframe();
       throw new AppError("ERR_STORAGE_FAILED", true, "Download cancelled by user");
     }
-    this.port.postMessage({ type: "END" });
-    this.port.close();
-    setTimeout(() => {
-      this.removeIframe();
-    }, transferConfig.swIframeCleanupMs);
+    let finishedOk = false;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.doneResolver = null;
+          this.doneRejecter = null;
+          if (this.cancelled) {
+            reject(new AppError("ERR_STORAGE_FAILED", true, "Download cancelled by user"));
+          } else {
+            resolve();
+          }
+        }, transferConfig.swIframeCleanupMs);
+        this.doneResolver = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        this.doneRejecter = (err) => {
+          clearTimeout(timer);
+          reject(err);
+        };
+        this.port.postMessage({ type: "END" });
+      });
+      finishedOk = true;
+    } finally {
+      this.port.close();
+      if (finishedOk) {
+        setTimeout(() => {
+          this.removeIframe();
+        }, transferConfig.swIframeCleanupMs);
+      } else {
+        this.removeIframe();
+      }
+    }
   }
 
   async abort(): Promise<void> {

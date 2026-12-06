@@ -56,6 +56,7 @@ type Envelope struct {
 	V           int       `json:"v"`
 	Type        string    `json:"type"`
 	Role        string    `json:"role,omitempty"`
+	Slot        string    `json:"slot,omitempty"`
 	PeerCount   int       `json:"peerCount,omitempty"`
 	ResumeToken string    `json:"resumeToken,omitempty"`
 	Restored    bool      `json:"restored,omitempty"`

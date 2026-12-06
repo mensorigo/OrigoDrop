@@ -58,9 +58,46 @@ export function resolveCloseErrorCode(ev: CloseEvent): ErrorCode | null {
   return null;
 }
 
+const ICE_CONFIG_CACHE_KEY = "origodrop_ice_cfg_v1";
+
+function loadCachedRuntimeConfig(): RuntimeTransportConfig | null {
+  try {
+    if (typeof sessionStorage === "undefined") return null;
+    const raw = sessionStorage.getItem(ICE_CONFIG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: unknown; cfg?: RuntimeTransportConfig };
+    if (
+      typeof parsed?.savedAt !== "number" ||
+      Date.now() - parsed.savedAt > transportConfig.sessionResumeMaxAgeMs ||
+      !parsed.cfg ||
+      !Array.isArray(parsed.cfg.iceServers)
+    ) {
+      sessionStorage.removeItem(ICE_CONFIG_CACHE_KEY);
+      return null;
+    }
+    return parsed.cfg;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedRuntimeConfig(cfg: RuntimeTransportConfig): void {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    sessionStorage.setItem(ICE_CONFIG_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), cfg }));
+  } catch {}
+}
+
 export async function fetchRuntimeTransportConfig(
   parentSignal: AbortSignal,
+  preferCache = false,
 ): Promise<RuntimeTransportConfig> {
+  if (preferCache) {
+    const cached = loadCachedRuntimeConfig();
+    if (cached) {
+      return cached;
+    }
+  }
   const iceCtrl = new AbortController();
   const onAbort = () => iceCtrl.abort();
   parentSignal.addEventListener("abort", onAbort);
@@ -76,7 +113,7 @@ export async function fetchRuntimeTransportConfig(
         iceRestartEnabled?: boolean;
         manualSasEnabled?: boolean;
       };
-      return {
+      const cfg: RuntimeTransportConfig = {
         iceServers: json.iceServers,
         relayEnabled: json.relayEnabled,
         reconnectEnabled: Boolean(json.reconnectEnabled),
@@ -84,12 +121,18 @@ export async function fetchRuntimeTransportConfig(
         iceRestartEnabled: json.iceRestartEnabled ?? true,
         manualSasEnabled: Boolean(json.manualSasEnabled),
       };
+      saveCachedRuntimeConfig(cfg);
+      return cfg;
     }
   } catch {
     void 0;
   } finally {
     clearTimeout(timer);
     parentSignal.removeEventListener("abort", onAbort);
+  }
+  const cached = loadCachedRuntimeConfig();
+  if (cached) {
+    return cached;
   }
   return {
     iceServers: [...transportConfig.fallbackIceServers],
@@ -120,18 +163,23 @@ export class RoomSignalClient {
     this.msgQueue = Promise.resolve();
 
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const params = new URLSearchParams();
-    if (resume) {
-      params.set("slot", resume.slot);
-      params.set("token", resume.token);
-    }
-    const query = params.toString();
+    const query = resume ? "resume=1" : "";
     const wsUrl = `${proto}//${window.location.host}/ws/room/${roomId}${query ? `?${query}` : ""}`;
     const ws = new WebSocket(wsUrl);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
 
-    if (!resume) {
+    if (resume) {
+      ws.onopen = () => {
+        if (this.ws !== ws || signal.aborted) return;
+        this.sendEnvelope({
+          v: 1,
+          type: "resume",
+          slot: resume.slot,
+          resumeToken: resume.token,
+        });
+      };
+    } else {
       this.joinTimer = setTimeout(() => {
         this.joinTimer = null;
         if (!signal.aborted) {

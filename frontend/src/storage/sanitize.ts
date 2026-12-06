@@ -1,5 +1,6 @@
 import { transferConfig } from "@/config/transfer.config";
 import { isAllowedRasterMime } from "@/lib/media";
+import { readRasterDimensions } from "@/storage/imageDimensions";
 
 export { isAllowedRasterMime };
 
@@ -35,6 +36,17 @@ export async function createRawImageUrls(
 ): Promise<RawImageUrls> {
   if (!isAllowedRasterMime(mime)) {
     throw new Error("Unsupported image mime");
+  }
+  const preDims = readRasterDimensions(bytes, mime);
+  if (
+    preDims &&
+    (preDims.width <= 0 ||
+      preDims.height <= 0 ||
+      preDims.width > transferConfig.maxInlineImageDim ||
+      preDims.height > transferConfig.maxInlineImageDim ||
+      preDims.width * preDims.height > transferConfig.maxInlineImagePixels)
+  ) {
+    throw new Error("Image dimensions exceed limit");
   }
   const previewBlob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime });
   const bitmap = await createImageBitmap(previewBlob);

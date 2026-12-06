@@ -3,7 +3,7 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-ARG VITE_APP_VERSION=v1.2.10
+ARG VITE_APP_VERSION=v1.2.13
 ARG VITE_GITHUB_URL=https://github.com/mensorigo/OrigoDrop
 ARG VITE_FEEDBACK_URL=https://github.com/mensorigo/OrigoDrop/issues
 ENV VITE_APP_VERSION=$VITE_APP_VERSION
@@ -11,7 +11,7 @@ ENV VITE_GITHUB_URL=$VITE_GITHUB_URL
 ENV VITE_FEEDBACK_URL=$VITE_FEEDBACK_URL
 RUN npm run build
 
-FROM golang:1.24-alpine AS backend-builder
+FROM golang:1.27-alpine AS backend-builder
 WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download

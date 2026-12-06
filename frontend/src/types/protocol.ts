@@ -21,6 +21,7 @@ export type TransportState =
 export type CryptoRole = "A" | "B";
 
 export type OutgoingSignalEnvelope =
+  | { v: 1; type: "resume"; slot: "host" | "guest"; resumeToken: string }
   | { v: 1; type: "ecdh_pub"; pub: string; proto: number }
   | { v: 1; type: "key_confirm"; mac: string }
   | { v: 1; type: "verify_ready" }

@@ -32,6 +32,7 @@ export class RoomTransportRunner {
     isInitiator: boolean,
     relayEnabled: boolean,
     iceRestartEnabled: boolean,
+    instantRelay = false,
   ): void {
     this.stop();
     let hadActiveTransport = false;
@@ -39,12 +40,13 @@ export class RoomTransportRunner {
       relayEnabled,
       {
         onStateChange: (next) => {
+          if (this.coordinator !== coord) return;
           this.deps.onStateChange(next);
           if (next === "p2p_connected" || next === "relay_connected") {
             hadActiveTransport = true;
             return;
           }
-          if (next === "disconnected" && hadActiveTransport && this.coordinator === coord) {
+          if (next === "disconnected" && hadActiveTransport) {
             this.deps.onUnexpectedDrop(ws.readyState === WebSocket.OPEN);
           }
         },
@@ -54,11 +56,12 @@ export class RoomTransportRunner {
       iceRestartEnabled,
     );
     this.coordinator = coord;
-    coord.start(ws, iceServers, isInitiator);
+    coord.start(ws, iceServers, isInitiator, instantRelay);
   }
 
   stop(): void {
-    this.coordinator?.stop();
+    const prev = this.coordinator;
     this.coordinator = null;
+    prev?.stop();
   }
 }

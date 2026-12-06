@@ -54,6 +54,8 @@ export class RoomSession {
   private roomState: RoomState = "idle";
   private joinedReceived = false;
   private wasPairedSession = false;
+  private peerReconnecting = false;
+  private restoredSession = false;
 
   constructor(
     private readonly callbacks: RoomSessionCallbacks,
@@ -63,7 +65,15 @@ export class RoomSession {
       reconnectService ??
       createReconnectService({ enabled: appConfig.reconnectEnabled, graceMs: 20_000 });
     this.transportRunner = new RoomTransportRunner({
-      onStateChange: (next) => this.callbacks.onTransportStateChange(next),
+      onStateChange: (next) => {
+        if (this.peerReconnecting && next !== "p2p_connected") {
+          this.peerReconnecting = false;
+          this.suspendActiveTransport();
+          this.setRoomState("reconnecting");
+          return;
+        }
+        this.callbacks.onTransportStateChange(next);
+      },
       onUnexpectedDrop: (wsOpen) => this.handleTransportDrop(wsOpen),
       onEncryptedSignal: async (sig) => {
         const ws = this.signalClient.socket();
@@ -96,6 +106,7 @@ export class RoomSession {
             isInitiator,
             this.relayEnabled,
             this.iceRestartEnabled,
+            this.restoredSession,
           );
         }
       },
@@ -153,6 +164,8 @@ export class RoomSession {
     this.resumeToken = null;
     this.joinedReceived = false;
     this.wasPairedSession = false;
+    this.peerReconnecting = false;
+    this.restoredSession = false;
     this.roomState = "idle";
   }
 
@@ -165,7 +178,7 @@ export class RoomSession {
     this.reconnect.clearIntentionalClose();
 
     this.setRoomState("joining");
-    const runtimeCfg = await fetchRuntimeTransportConfig(signal);
+    const runtimeCfg = await fetchRuntimeTransportConfig(signal, Boolean(resume));
     if (signal.aborted) return false;
 
     this.iceServers = runtimeCfg.iceServers;
@@ -186,6 +199,7 @@ export class RoomSession {
       this.slot = resume.slot;
       this.resumeToken = resume.token;
       this.wasPairedSession = resume.wasPaired;
+      this.restoredSession = resume.wasPaired;
       this.openSocket(true);
       return true;
     }
@@ -243,6 +257,7 @@ export class RoomSession {
         this.slot = msg.role;
         this.resumeToken = msg.resumeToken ?? null;
         if (msg.peerCount === 2) this.wasPairedSession = true;
+        if (msg.restored && this.wasPairedSession) this.restoredSession = true;
         this.emitResumeCredentials();
         if (msg.peerCount === 2) await this.beginHandshake();
         else if (msg.restored && this.wasPairedSession) this.setRoomState("reconnecting");
@@ -250,6 +265,8 @@ export class RoomSession {
         break;
       case "peer_joined":
         this.wasPairedSession = true;
+        this.peerReconnecting = false;
+        if (msg.restored) this.restoredSession = true;
         this.emitResumeCredentials();
         if (this.roomState !== "negotiating_key") {
           this.transportRunner.stop();
@@ -258,6 +275,7 @@ export class RoomSession {
         await this.beginHandshake();
         break;
       case "peer_reconnecting":
+        this.peerReconnecting = true;
         if (!this.isP2PActive()) {
           this.suspendActiveTransport();
           this.setRoomState("reconnecting");
@@ -327,6 +345,11 @@ export class RoomSession {
 
   private handleTransportDrop(wsOpen: boolean): void {
     if (!this.wasPairedSession || this.roomState !== "ready") return;
+    if (this.peerReconnecting) {
+      this.suspendActiveTransport();
+      this.setRoomState("reconnecting");
+      return;
+    }
     if (!wsOpen) {
       if (!this.tryScheduleReconnect()) this.callbacks.onDissolved("ERR_CONN_INTERRUPTED");
       return;

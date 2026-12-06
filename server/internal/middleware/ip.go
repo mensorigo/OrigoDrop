@@ -29,12 +29,6 @@ func (e *ClientIPExtractor) ExtractPrefix(r *http.Request) string {
 					return NormalizePrefix(addr)
 				}
 			}
-			return NormalizePrefix(remoteAddr)
-		}
-		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
-			if addr := parseAddr(realIP); addr.IsValid() && !e.isTrusted(addr) {
-				return NormalizePrefix(addr)
-			}
 		}
 	}
 	if remoteAddr.IsValid() {

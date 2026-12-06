@@ -27,20 +27,26 @@ export interface HandshakeControllerDeps {
   ) => Promise<void>;
 }
 
+const MAX_DEFERRED_INBOUND_FRAMES = 32;
+
 export class SessionHandshakeController {
   private handshake: EcdhHandshake | null = null;
+  private deferredInboundFrames: Uint8Array[] = [];
 
   constructor(private readonly deps: HandshakeControllerDeps) {}
 
   init(psk: Uint8Array): void {
+    this.deferredInboundFrames = [];
     this.handshake = new EcdhHandshake(psk);
   }
 
   reset(): void {
+    this.deferredInboundFrames = [];
     this.handshake?.reset();
   }
 
   destroy(): void {
+    this.deferredInboundFrames = [];
     this.handshake?.reset();
     this.handshake = null;
   }
@@ -89,6 +95,16 @@ export class SessionHandshakeController {
       return;
     }
     this.deps.onReady(res.keys.role === "A");
+    await this.flushDeferredInboundFrames();
+  }
+
+  private async flushDeferredInboundFrames(): Promise<void> {
+    if (this.deferredInboundFrames.length === 0) return;
+    const queued = this.deferredInboundFrames;
+    this.deferredInboundFrames = [];
+    for (const raw of queued) {
+      await this.handleIncomingBinary(raw);
+    }
   }
 
   async encryptSignal(sig: EncSignalPayload): Promise<string | null> {
@@ -101,7 +117,12 @@ export class SessionHandshakeController {
 
   async handleIncomingBinary(rawFrame: Uint8Array): Promise<void> {
     const cipher = this.getCipher();
-    if (!cipher || !this.handshake?.isConfirmed()) return;
+    if (!cipher || !this.handshake?.isConfirmed()) {
+      if (this.handshake && this.deferredInboundFrames.length < MAX_DEFERRED_INBOUND_FRAMES) {
+        this.deferredInboundFrames.push(rawFrame);
+      }
+      return;
+    }
     const decoded = await cipher.decryptFrame(rawFrame);
     if (decoded.type === FrameType.EncSignal) {
       const sig = JSON.parse(TEXT_DECODER.decode(decoded.plaintext)) as EncSignalPayload;

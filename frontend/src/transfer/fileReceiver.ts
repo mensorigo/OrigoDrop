@@ -129,9 +129,10 @@ export class FileReceiver {
   }
 
   discard(fileId: string): void {
-    this.offers.delete(fileId);
-    if (this.activeRecvFiles.has(fileId)) {
-      void this.cleanupRecv(fileId, true);
+    const normalizedId = normalizeFileId(fileId) ?? fileId;
+    this.offers.delete(normalizedId);
+    if (this.activeRecvFiles.has(normalizedId)) {
+      void this.cleanupRecv(normalizedId, true);
     }
   }
 
@@ -154,18 +155,31 @@ export class FileReceiver {
 
   async acceptFiles(fileIds: string[]): Promise<void> {
     const metas: FileMetaPayload[] = [];
+    const reservedIds: string[] = [];
     for (const id of fileIds) {
-      if (this.activeRecvFiles.has(id)) continue;
-      const meta = this.offers.get(id);
-      if (meta) metas.push(meta);
+      const normalizedId = normalizeFileId(id) ?? id;
+      if (this.activeRecvFiles.has(normalizedId) || this.openingRecvIds.has(normalizedId)) continue;
+      const meta = this.offers.get(normalizedId);
+      if (meta) {
+        this.openingRecvIds.add(normalizedId);
+        reservedIds.push(normalizedId);
+        metas.push(meta);
+      }
     }
-    await runBatchReceive(metas, {
-      openSinkAndStart: (meta, batch) => this.openSinkAndStart(meta, batch),
-      startWithSink: (meta, sink, addedMem, batch) =>
-        this.startWithSink(meta, sink, addedMem, batch),
-      onFileItemUpdate: this.deps.onFileItemUpdate,
-      onSaveResult: this.deps.onSaveResult,
-    });
+    if (metas.length === 0) return;
+    try {
+      await runBatchReceive(metas, {
+        openSinkAndStart: (meta, batch) => this.openSinkAndStart(meta, batch),
+        startWithSink: (meta, sink, addedMem, batch) =>
+          this.startWithSink(meta, sink, addedMem, batch),
+        onFileItemUpdate: this.deps.onFileItemUpdate,
+        onSaveResult: this.deps.onSaveResult,
+      });
+    } finally {
+      for (const id of reservedIds) {
+        this.openingRecvIds.delete(id);
+      }
+    }
   }
 
   async handleChunk(seq: number, fileIdBytes: Uint8Array, plaintext: Uint8Array): Promise<void> {

@@ -12,7 +12,7 @@ import {
 } from "@/transport/sessionResumeStore";
 import type { ErrorCode } from "@/types/error";
 import type { DerivedIdentity } from "@/types/identity";
-import type { EntryMode, FileMetaPayload } from "@/types/protocol";
+import type { ChatItem, EntryMode, FileMetaPayload } from "@/types/protocol";
 
 export interface UseSessionBootstrapParams {
   sessionRef: MutableRefObject<RoomSession | null>;
@@ -25,6 +25,7 @@ export interface UseSessionBootstrapParams {
   setInAppPendingSecret: Dispatch<SetStateAction<boolean>>;
   setRestoringSession: Dispatch<SetStateAction<boolean>>;
   setResumedPairedSession: Dispatch<SetStateAction<boolean>>;
+  setMessages: Dispatch<SetStateAction<ChatItem[]>>;
   setLastError: Dispatch<SetStateAction<AppError | null>>;
   connectWithIdentity: (
     derived: DerivedIdentity,
@@ -47,6 +48,7 @@ export function useSessionBootstrap({
   setInAppPendingSecret,
   setRestoringSession,
   setResumedPairedSession,
+  setMessages,
   setLastError,
   connectWithIdentity,
   persistSnapshot,
@@ -153,6 +155,7 @@ export function useSessionBootstrap({
       entryModeRef.current = "joiner";
       setEntryMode("joiner");
       setResumedPairedSession(false);
+      setMessages([]);
       void deriveIdentity(nextSecret)
         .then((derived) => {
           if (!active) return;
@@ -190,6 +193,7 @@ export function useSessionBootstrap({
     setEntryMode,
     setInAppPendingSecret,
     setLastError,
+    setMessages,
     setRestoringSession,
     setResumedPairedSession,
     transferRef,

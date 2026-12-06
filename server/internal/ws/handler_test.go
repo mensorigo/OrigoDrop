@@ -218,3 +218,82 @@ func TestHandlerMACFailKicksPeer(t *testing.T) {
 		t.Fatalf("expected ERR_KICKED for guest, got %+v", kicked)
 	}
 }
+
+func TestHandlerResumeViaFirstFrameAuth(t *testing.T) {
+	cfg := config.Config{
+		Server: config.ServerConfig{
+			AllowedOrigins: []string{"https://drop.example.com"},
+		},
+		Room: config.RoomConfig{
+			MaxRooms:         100,
+			MaxRoomsPerIP:    10,
+			WaitPeerTimeout:  10 * time.Minute,
+			HeartbeatTimeout: 60 * time.Second,
+			MaxTTL:           6 * time.Hour,
+			ReconnectEnabled: true,
+			GracePeriod:      20 * time.Second,
+			MaxMACFailures:   5,
+			BlacklistTTL:     6 * time.Hour,
+		},
+		Relay: config.RelayConfig{
+			Enabled:          true,
+			MaxFrameBytes:    256 * 1024,
+			RoomRateBytesSec: 10 * 1024 * 1024,
+			RoomMaxFramesSec: 60,
+			RoomQuotaBytes:   1024 * 1024,
+			IPDailyBytes:     10 * 1024 * 1024,
+			GlobalDailyBytes: 50 * 1024 * 1024,
+			WriteTimeout:     2 * time.Second,
+		},
+	}
+	log := logger.NewWithWriter(config.LogConfig{Level: "error"}, io.Discard)
+	mgr := room.NewManager(cfg.Room, cfg.Relay.RoomMaxFramesSec, log)
+	budget := NewRelayBudget(cfg.Relay.IPDailyBytes, cfg.Relay.GlobalDailyBytes)
+	extractor := middleware.NewClientIPExtractor(nil)
+	h := NewHandler(mgr, budget, extractor, cfg, log)
+	mux := http.NewServeMux()
+	mux.Handle("GET /ws/room/{roomId}", h)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	roomID := "44444444444444444444444444444444"
+	c1, _, err := dialRoom(t, srv, roomID, "https://drop.example.com")
+	if err != nil {
+		t.Fatalf("host dial failed: %v", err)
+	}
+	defer func() { _ = c1.CloseNow() }()
+	hostJoined := readEnvelope(t, c1)
+	if hostJoined.Type != "joined" || hostJoined.ResumeToken == "" {
+		t.Fatalf("expected host joined with resume token, got %+v", hostJoined)
+	}
+
+	c2, _, err := dialRoom(t, srv, roomID, "https://drop.example.com")
+	if err != nil {
+		t.Fatalf("guest dial failed: %v", err)
+	}
+	defer func() { _ = c2.CloseNow() }()
+	_ = readEnvelope(t, c2)
+	_ = readEnvelope(t, c1)
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/room/" + roomID + "?resume=1"
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	hdr := http.Header{}
+	hdr.Set("Origin", "https://drop.example.com")
+	c1Resume, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	if err != nil {
+		t.Fatalf("resume dial failed: %v", err)
+	}
+	defer func() { _ = c1Resume.CloseNow() }()
+
+	writeEnvelope(t, c1Resume, room.Envelope{
+		V:           1,
+		Type:        "resume",
+		Slot:        hostJoined.Role,
+		ResumeToken: hostJoined.ResumeToken,
+	})
+	resumedJoined := readEnvelope(t, c1Resume)
+	if resumedJoined.Type != "joined" || !resumedJoined.Restored || resumedJoined.Role != "host" || resumedJoined.PeerCount != 2 {
+		t.Fatalf("expected restored host joined envelope, got %+v", resumedJoined)
+	}
+}

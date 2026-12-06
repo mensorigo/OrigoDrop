@@ -20,6 +20,9 @@ export function decideSocketCloseAction(
   if (mappedCode) {
     return { kind: "dissolve", code: mappedCode, resetReconnect: true };
   }
+  if (ev.code === 1001 && ev.reason === "replaced") {
+    return { kind: "dissolve", code: "ERR_CONN_INTERRUPTED", resetReconnect: true };
+  }
   if (state.p2pActive) {
     return { kind: "ignore" };
   }

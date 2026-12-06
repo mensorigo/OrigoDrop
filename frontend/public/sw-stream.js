@@ -29,6 +29,9 @@ self.addEventListener("message", (event) => {
           controller.enqueue(new Uint8Array(msg.chunk));
         } else if (msg.type === "END") {
           controller.close();
+          try {
+            port.postMessage({ type: "DONE" });
+          } catch {}
         } else if (msg.type === "ABORT") {
           activeStreams.delete(data.id);
           controller.error(new Error("aborted"));

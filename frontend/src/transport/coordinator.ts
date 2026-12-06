@@ -36,14 +36,20 @@ export class TransportCoordinator {
     private readonly iceRestartEnabled = appConfig.iceRestartEnabled,
   ) {}
 
-  start(ws: WebSocket, iceServers: RTCIceServer[], isInitiator: boolean): void {
+  start(
+    ws: WebSocket,
+    iceServers: RTCIceServer[],
+    isInitiator: boolean,
+    instantRelay = false,
+  ): void {
     this.stop();
     this.isInitiator = isInitiator;
     this.iceRestartCount = 0;
     this.lastIceRestartAt = 0;
     this.iceRestartInFlight = false;
     this.relay = new WSSRelayChannel(ws);
-    this.setState("probing_p2p");
+    const startWithRelay = instantRelay && this.relayEnabled && this.relay.isOpen();
+    this.setState(startWithRelay ? "relay_connected" : "probing_p2p");
 
     this.p2p = new WebRTCChannel(iceServers, isInitiator, {
       onEncryptedSignal: this.callbacks.onEncryptedSignal,

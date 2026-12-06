@@ -296,3 +296,40 @@ func TestBlacklistTTLStartsFromDestroyTime(t *testing.T) {
 		t.Fatalf("expected blacklist expiration ~6h from destroy, got %v remaining", time.Until(exp))
 	}
 }
+
+func TestTakeoverBlocksStaleOtherPeerAndClearsVerifyReady(t *testing.T) {
+	mgr := newTestManagerWithReconnect(true)
+	roomID := "abababababababababababababababab"
+
+	c1 := &mockConn{}
+	c2 := &mockConn{}
+	res1, err1 := mgr.Join(roomID, "10.0.0.1", c1)
+	if err1 != nil {
+		t.Fatalf("host join failed: %v", err1)
+	}
+	res2, err2 := mgr.Join(roomID, "10.0.0.2", c2)
+	if err2 != nil {
+		t.Fatalf("guest join failed: %v", err2)
+	}
+
+	if peers := mgr.MarkVerifyReady(roomID, res1.Peer.Slot, res1.Peer.ID); peers != nil {
+		t.Fatalf("expected nil before second peer ready")
+	}
+
+	c1New := &mockConn{}
+	res1New, errTakeover := mgr.JoinWithResume(roomID, "10.0.0.1", c1New, res1.Peer.Slot, res1.Peer.ResumeToken)
+	if errTakeover != nil || !res1New.Restored {
+		t.Fatalf("expected stale-slot takeover to succeed, got res=%+v err=%v", res1New, errTakeover)
+	}
+
+	if staleOther := mgr.OtherPeer(roomID, res1.Peer.Slot, res1.Peer.ID); staleOther != nil {
+		t.Fatalf("expected evicted peer OtherPeer to return nil, got %+v", staleOther)
+	}
+	if activeOther := mgr.OtherPeer(roomID, res1New.Peer.Slot, res1New.Peer.ID); activeOther == nil || activeOther.ID != res2.Peer.ID {
+		t.Fatalf("expected active peer OtherPeer to return guest, got %+v", activeOther)
+	}
+
+	if peers := mgr.MarkVerifyReady(roomID, res2.Peer.Slot, res2.Peer.ID); peers != nil {
+		t.Fatalf("expected VerifyReady for replaced slot to be cleared, but barrier released %d peers", len(peers))
+	}
+}

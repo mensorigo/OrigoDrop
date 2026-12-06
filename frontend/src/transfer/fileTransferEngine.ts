@@ -4,6 +4,7 @@ import { AppError } from "@/errors/appError";
 import { FileReceiver, type SaveResultNotice } from "@/transfer/fileReceiver";
 import { FileSender } from "@/transfer/fileSender";
 import { decodeInlineImage } from "@/transfer/imageCodec";
+import { normalizeFileId } from "@/transfer/receiveOfferCatalog";
 import type { TransportChannel } from "@/transport/channel.interface";
 import {
   FrameType,
@@ -170,8 +171,9 @@ export class FileTransferEngine {
   }
 
   discardFile(fileId: string): void {
-    this.receiver.discard(fileId);
-    this.sender.discard(fileId);
+    const normalizedId = normalizeFileId(fileId) ?? fileId;
+    this.receiver.discard(normalizedId);
+    this.sender.discard(normalizedId);
   }
 
   async handlePayloadFrame(
@@ -185,6 +187,7 @@ export class FileTransferEngine {
         if (this.inboundMessageCount >= transferConfig.maxInboundMessages) {
           throw new AppError("ERR_QUOTA_EXCEEDED", true, "Inbound message limit exceeded");
         }
+        this.inboundMessageCount += 1;
         const obj = parseJsonRecord(plaintext);
         if (!obj || typeof obj.text !== "string") break;
         const payload = obj as unknown as TextPayload;
@@ -192,7 +195,6 @@ export class FileTransferEngine {
           payload.text.length > transferConfig.maxTextChars
             ? payload.text.slice(0, transferConfig.maxTextChars)
             : payload.text;
-        this.inboundMessageCount += 1;
         this.deps.onChatItemAdd({
           id: typeof payload.id === "string" && payload.id ? payload.id : crypto.randomUUID(),
           sender: "peer",
@@ -207,11 +209,11 @@ export class FileTransferEngine {
         if (this.inboundMessageCount >= transferConfig.maxInboundMessages) {
           throw new AppError("ERR_QUOTA_EXCEEDED", true, "Inbound message limit exceeded");
         }
+        this.inboundMessageCount += 1;
         const decoded = await decodeInlineImage(plaintext);
         if (decoded.urls) {
           this.objectUrls.push(decoded.urls.previewUrl, decoded.urls.downloadUrl);
         }
-        this.inboundMessageCount += 1;
         this.deps.onChatItemAdd(decoded.chatItem);
         break;
       }
@@ -219,6 +221,7 @@ export class FileTransferEngine {
         if (this.inboundMessageCount >= transferConfig.maxInboundMessages) {
           throw new AppError("ERR_QUOTA_EXCEEDED", true, "Inbound message limit exceeded");
         }
+        this.inboundMessageCount += 1;
         const obj = parseJsonRecord(plaintext);
         if (
           !obj ||
@@ -229,20 +232,21 @@ export class FileTransferEngine {
           break;
         }
         this.receiver.handleOfferMeta(obj as unknown as FileMetaPayload);
-        this.inboundMessageCount += 1;
         break;
       }
       case FrameType.FileAccept: {
         const obj = parseJsonRecord(plaintext);
         if (!obj || typeof obj.fileId !== "string") break;
         const accept = obj as unknown as FileAcceptPayload;
+        const normalizedId = normalizeFileId(accept.fileId);
+        if (!normalizedId) break;
         const resumeOffset =
           typeof accept.resumeOffset === "number" &&
           Number.isFinite(accept.resumeOffset) &&
           accept.resumeOffset > 0
             ? Math.floor(accept.resumeOffset)
             : 0;
-        void this.sender.pumpFileChunks(accept.fileId, resumeOffset);
+        void this.sender.pumpFileChunks(normalizedId, resumeOffset);
         break;
       }
       case FrameType.FileChunk:
@@ -252,7 +256,9 @@ export class FileTransferEngine {
         const obj = parseJsonRecord(plaintext);
         if (!obj || typeof obj.fileId !== "string" || typeof obj.creditBytes !== "number") break;
         const ack = obj as unknown as CreditAckPayload;
-        this.sender.grantCredits(ack.fileId, ack.creditBytes);
+        const normalizedId = normalizeFileId(ack.fileId);
+        if (!normalizedId) break;
+        this.sender.grantCredits(normalizedId, ack.creditBytes);
         break;
       }
       case FrameType.FileComplete: {

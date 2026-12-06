@@ -41,7 +41,7 @@ func (q *RoomRelayQuota) Consume(roomID string, size int64) (*rate.Limiter, bool
 	}
 
 	if q.cfg.RoomQuotaBytes > 0 && entry.bytes+size > q.cfg.RoomQuotaBytes {
-		return nil, false
+		return entry.limiter, false
 	}
 	entry.bytes += size
 	return entry.limiter, true

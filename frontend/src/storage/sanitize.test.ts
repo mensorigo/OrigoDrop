@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readRasterDimensions } from "@/storage/imageDimensions";
 import { isAllowedRasterMime, sanitizeFilename } from "@/storage/sanitize";
 
 describe("Media type routing and filename sanitization", () => {
@@ -24,5 +25,14 @@ describe("Media type routing and filename sanitization", () => {
     expect(sanitizeFilename("report...")).toBe("report");
     expect(sanitizeFilename("CON")).toBe("_CON");
     expect(sanitizeFilename("com1.txt")).toBe("_com1.txt");
+  });
+
+  it("parses PNG header dimensions before full image decode", () => {
+    const pngHeader = new Uint8Array(24);
+    pngHeader.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    const dv = new DataView(pngHeader.buffer);
+    dv.setUint32(16, 16000, false);
+    dv.setUint32(20, 12000, false);
+    expect(readRasterDimensions(pngHeader, "image/png")).toEqual({ width: 16000, height: 12000 });
   });
 });

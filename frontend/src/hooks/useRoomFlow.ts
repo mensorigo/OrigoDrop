@@ -88,12 +88,11 @@ export function useRoomFlow({
     }
 
     if (
-      (!manualSasEnabled && hasMessages) ||
-      (enteredRoomRef.current &&
-        (roomState === "joining" ||
-          roomState === "reconnecting" ||
-          roomState === "negotiating_key" ||
-          roomState === "ready"))
+      enteredRoomRef.current &&
+      (roomState === "joining" ||
+        roomState === "reconnecting" ||
+        roomState === "negotiating_key" ||
+        roomState === "ready")
     ) {
       enteredRoomRef.current = true;
       setEnteredRoom(true);
@@ -263,7 +262,7 @@ export function useRoomFlow({
 
   if (!hasIdentity) {
     return {
-      flowView: "entry",
+      flowView: initialEnteredRoom ? "room" : "entry",
       verificationPhase: "connecting",
       notifyExitComplete,
     };
