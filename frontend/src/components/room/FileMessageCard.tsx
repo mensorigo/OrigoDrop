@@ -25,6 +25,7 @@ export interface FileMessageCardProps {
   formattedTime: string;
   readReceipt: ReactNode;
   onAcceptFile: (fileId: string) => Promise<void>;
+  onOpenPreview?: (item: FileChatItem) => void;
 }
 
 export function FileMessageCard({
@@ -34,18 +35,54 @@ export function FileMessageCard({
   formattedTime,
   readReceipt,
   onAcceptFile,
+  onOpenPreview,
 }: FileMessageCardProps) {
   const { t } = useTranslation();
+  const canPreview =
+    !selectable &&
+    Boolean(onOpenPreview) &&
+    (item.mediaKind === "image" || item.mediaKind === "video");
+
+  const handleOpenPreview = () => {
+    if (canPreview && onOpenPreview) {
+      onOpenPreview(item);
+    }
+  };
 
   return (
     <div className="min-w-[235px] space-y-2.5">
       {item.thumbnail && (
-        <div className="relative flex justify-center overflow-hidden rounded-xl bg-black/10">
+        <div
+          role={canPreview ? "button" : undefined}
+          tabIndex={canPreview ? 0 : undefined}
+          onClick={
+            canPreview
+              ? (e) => {
+                  e.stopPropagation();
+                  handleOpenPreview();
+                }
+              : undefined
+          }
+          onKeyDown={
+            canPreview
+              ? (e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleOpenPreview();
+                  }
+                }
+              : undefined
+          }
+          className={`group relative flex justify-center overflow-hidden rounded-xl bg-black/10 ${
+            canPreview ? "cursor-zoom-in" : ""
+          }`}
+        >
           <img
             src={item.thumbnail}
             alt={item.name}
             draggable={false}
-            className="block max-h-64 max-w-full rounded-xl object-contain"
+            className="block max-h-64 max-w-full rounded-xl object-contain transition-transform duration-200 group-hover:scale-[1.015]"
           />
           {item.mediaKind === "video" && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15">
@@ -63,7 +100,17 @@ export function FileMessageCard({
             )}
         </div>
       )}
-      <div className="flex items-center gap-3">
+      <div
+        onClick={
+          !item.thumbnail && canPreview
+            ? (e) => {
+                e.stopPropagation();
+                handleOpenPreview();
+              }
+            : undefined
+        }
+        className={`flex items-center gap-3 ${!item.thumbnail && canPreview ? "cursor-pointer" : ""}`}
+      >
         <div
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
             isSelf ? "bg-white/95 shadow-sm" : "bg-[#F1F5F9] dark:bg-white/90"
@@ -143,6 +190,16 @@ export function FileMessageCard({
           }`}
         >
           <span>{t("chat.completed")}</span>
+        </div>
+      )}
+
+      {item.status === "expired" && (
+        <div
+          className={`flex items-center justify-end text-[10px] ${
+            isSelf ? "text-indigo-100/80" : "text-muted-foreground"
+          }`}
+        >
+          <span>{t("chat.expiredAfterReload")}</span>
         </div>
       )}
 

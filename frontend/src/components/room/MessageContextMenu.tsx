@@ -1,4 +1,4 @@
-import { CheckSquare, Download, Trash2 } from "lucide-react";
+import { CheckSquare, Download, FolderClosed, Trash2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatItem } from "@/types/protocol";
@@ -7,8 +7,10 @@ export interface MessageContextMenuProps {
   item: ChatItem;
   x: number;
   y: number;
+  collapsibleGroupId?: string;
   onClose: () => void;
   onSaveFile: (fileId: string) => void;
+  onCollapseGroup?: (groupId: string) => void;
   onEnterMultiSelect: (itemId: string) => void;
   onDelete: (itemId: string) => void;
 }
@@ -17,8 +19,10 @@ export function MessageContextMenu({
   item,
   x,
   y,
+  collapsibleGroupId,
   onClose,
   onSaveFile,
+  onCollapseGroup,
   onEnterMultiSelect,
   onDelete,
 }: MessageContextMenuProps) {
@@ -58,6 +62,20 @@ export function MessageContextMenu({
         >
           <Download className="h-3.5 w-3.5 text-[#5458F7]" />
           <span>{t("chat.menuSave")}</span>
+        </button>
+      )}
+      {collapsibleGroupId && onCollapseGroup && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onCollapseGroup(collapsibleGroupId);
+          }}
+          className="flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
+        >
+          <FolderClosed className="h-3.5 w-3.5 text-[#5458F7]" />
+          <span>{t("chat.menuCollapseFolder")}</span>
         </button>
       )}
       <button

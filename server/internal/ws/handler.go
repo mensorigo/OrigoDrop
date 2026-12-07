@@ -5,150 +5,17 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
-	"golang.org/x/time/rate"
 
 	"origodrop/server/internal/config"
 	"origodrop/server/internal/errs"
 	"origodrop/server/internal/middleware"
 	"origodrop/server/internal/room"
+	"origodrop/server/internal/wsconn"
 )
-
-type outboundFrame struct {
-	msgType websocket.MessageType
-	data    []byte
-}
-
-type wsConnWrapper struct {
-	conn         *websocket.Conn
-	writeCh      chan outboundFrame
-	done         chan struct{}
-	loopDone     chan struct{}
-	closeOnce    sync.Once
-	writeTimeout time.Duration
-	closeCode    int
-	closeReason  string
-	closeNowOnly bool
-}
-
-func newWSConnWrapper(conn *websocket.Conn, queueSize int, writeTimeout time.Duration) *wsConnWrapper {
-	if queueSize <= 0 {
-		queueSize = 32
-	}
-	if writeTimeout <= 0 {
-		writeTimeout = 5 * time.Second
-	}
-	w := &wsConnWrapper{
-		conn:         conn,
-		writeCh:      make(chan outboundFrame, queueSize),
-		done:         make(chan struct{}),
-		loopDone:     make(chan struct{}),
-		writeTimeout: writeTimeout,
-	}
-	go w.writeLoop()
-	return w
-}
-
-func (w *wsConnWrapper) writeLoop() {
-	defer close(w.loopDone)
-	for {
-		select {
-		case msg := <-w.writeCh:
-			if !w.writeOne(msg, w.writeTimeout) {
-				w.signalStop(0, "", true)
-				_ = w.conn.CloseNow()
-				return
-			}
-		case <-w.done:
-			if !w.closeNowOnly {
-				w.drainTextFrames()
-				_ = w.conn.Close(websocket.StatusCode(w.closeCode), w.closeReason)
-			} else {
-				_ = w.conn.CloseNow()
-			}
-			return
-		}
-	}
-}
-
-func (w *wsConnWrapper) writeOne(msg outboundFrame, timeout time.Duration) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	return w.conn.Write(ctx, msg.msgType, msg.data) == nil
-}
-
-func (w *wsConnWrapper) drainTextFrames() {
-	for i := 0; i < 8; i++ {
-		select {
-		case msg := <-w.writeCh:
-			if msg.msgType == websocket.MessageText {
-				if !w.writeOne(msg, 250*time.Millisecond) {
-					return
-				}
-			}
-		default:
-			return
-		}
-	}
-}
-
-func (w *wsConnWrapper) signalStop(code int, reason string, closeNowOnly bool) {
-	w.closeOnce.Do(func() {
-		w.closeCode = code
-		w.closeReason = reason
-		w.closeNowOnly = closeNowOnly
-		close(w.done)
-	})
-}
-
-func (w *wsConnWrapper) enqueue(ctx context.Context, msgType websocket.MessageType, data []byte) error {
-	select {
-	case <-w.done:
-		return context.Canceled
-	default:
-	}
-	select {
-	case <-w.done:
-		return context.Canceled
-	case <-ctx.Done():
-		return ctx.Err()
-	case w.writeCh <- outboundFrame{msgType: msgType, data: data}:
-		return nil
-	}
-}
-
-func (w *wsConnWrapper) SendText(ctx context.Context, data []byte) error {
-	return w.enqueue(ctx, websocket.MessageText, data)
-}
-
-func (w *wsConnWrapper) SendBinary(ctx context.Context, data []byte) error {
-	return w.enqueue(ctx, websocket.MessageBinary, data)
-}
-
-func (w *wsConnWrapper) Close(code int, reason string) error {
-	w.signalStop(code, reason, false)
-	select {
-	case <-w.loopDone:
-	case <-time.After(500 * time.Millisecond):
-		_ = w.conn.CloseNow()
-	}
-	return nil
-}
-
-func (w *wsConnWrapper) StopNow() {
-	w.signalStop(0, "", true)
-	select {
-	case <-w.loopDone:
-	case <-time.After(250 * time.Millisecond):
-		_ = w.conn.CloseNow()
-	}
-}
 
 type Handler struct {
 	rooms     *room.Manager
@@ -184,7 +51,7 @@ func NewHandler(
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.isOriginAllowed(r) {
+	if !middleware.IsOriginAllowed(r, h.cfg.Server.AllowedOrigins) {
 		errs.WriteHTTP(w, errs.OriginForbidden)
 		return
 	}
@@ -208,7 +75,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	conn.SetReadLimit(h.cfg.Relay.MaxFrameBytes)
-	wrapper := newWSConnWrapper(conn, h.cfg.Relay.WriteQueueSize, h.cfg.Relay.WriteTimeout)
+	wrapper := wsconn.New(conn, h.cfg.Relay.WriteQueueSize, h.cfg.Relay.WriteTimeout)
 	defer wrapper.StopNow()
 
 	reconnectSlot := ""
@@ -272,8 +139,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, intentionalLeave *atomic.Bool) {
+	rawConn := peer.Conn.(*wsconn.Conn).Raw()
 	for {
-		msgType, data, err := peer.Conn.(*wsConnWrapper).conn.Read(ctx)
+		msgType, data, err := rawConn.Read(ctx)
 		if err != nil {
 			return
 		}
@@ -364,25 +232,10 @@ func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room
 		return true
 	}
 
-	rateLimiter, quotaOk := h.roomQuota.Consume(roomID, size)
-	if !h.waitRoomRate(ctx, rateLimiter, len(data)) {
+	switch h.checkRelayPolicy(ctx, roomID, sender, size) {
+	case relayAbortConn:
 		return false
-	}
-	if !quotaOk {
-		if !sender.MsgRate.Allow() {
-			h.sendErrorAndClose(sender.Conn, errs.RateLimited)
-			return false
-		}
-		h.sendEnvelope(sender.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrQuotaExceeded})
-		return true
-	}
-
-	if !h.budget.AllowAndAdd(sender.IPPrefix, size) {
-		if !sender.MsgRate.Allow() {
-			h.sendErrorAndClose(sender.Conn, errs.RateLimited)
-			return false
-		}
-		h.sendEnvelope(sender.Conn, room.Envelope{V: 1, Type: "error", Code: errs.ErrQuotaExceeded})
+	case relayRejectContinue:
 		return true
 	}
 
@@ -395,21 +248,6 @@ func (h *Handler) forwardBinary(ctx context.Context, roomID string, sender *room
 	return true
 }
 
-func (h *Handler) waitRoomRate(ctx context.Context, limiter *rate.Limiter, frameBytes int) bool {
-	if limiter == nil {
-		return true
-	}
-	billed := frameBytes
-	minBilling := h.cfg.Relay.MinRateBillingBytes
-	if minBilling > 0 && billed < minBilling {
-		billed = minBilling
-	}
-	if burst := limiter.Burst(); burst > 0 && billed > burst {
-		billed = burst
-	}
-	return limiter.WaitN(ctx, billed) == nil
-}
-
 func (h *Handler) forwardText(ctx context.Context, target room.PeerConn, data []byte) {
 	writeCtx, cancel := context.WithTimeout(ctx, h.cfg.Relay.WriteTimeout)
 	defer cancel()
@@ -418,7 +256,7 @@ func (h *Handler) forwardText(ctx context.Context, target room.PeerConn, data []
 	}
 }
 
-func (h *Handler) startPingLoop(ctx context.Context, roomID string, peer *room.Peer) {
+func (h *Handler) startPingLoop(ctx context.Context, _ string, peer *room.Peer) {
 	interval := h.cfg.Room.HeartbeatTimeout / 3
 	minInterval := h.cfg.Relay.MinPingInterval
 	if minInterval <= 0 {
@@ -427,28 +265,11 @@ func (h *Handler) startPingLoop(ctx context.Context, roomID string, peer *room.P
 	if interval < minInterval {
 		interval = minInterval
 	}
-	ticker := time.NewTicker(interval)
-	go func() {
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				h.sendEnvelope(peer.Conn, room.Envelope{V: 1, Type: "ping"})
-			}
-		}
-	}()
+	wsconn.StartPingLoop(ctx, peer.Conn, interval, h.cfg.Relay.WriteTimeout, room.Envelope{V: 1, Type: "ping"})
 }
 
 func (h *Handler) sendEnvelope(conn room.PeerConn, env room.Envelope) {
-	b, err := json.Marshal(env)
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), h.cfg.Relay.WriteTimeout)
-	defer cancel()
-	_ = conn.SendText(ctx, b)
+	wsconn.SendJSON(conn, env, h.cfg.Relay.WriteTimeout)
 }
 
 func (h *Handler) sendErrorAndClose(conn room.PeerConn, appErr errs.AppError) {
@@ -479,24 +300,4 @@ func (h *Handler) readResumeAuth(parent context.Context, conn *websocket.Conn) (
 		return "", "", false
 	}
 	return env.Slot, env.ResumeToken, true
-}
-
-func (h *Handler) isOriginAllowed(r *http.Request) bool {
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
-		return false
-	}
-	u, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	if len(h.cfg.Server.AllowedOrigins) > 0 {
-		for _, allowed := range h.cfg.Server.AllowedOrigins {
-			if strings.EqualFold(origin, allowed) {
-				return true
-			}
-		}
-		return false
-	}
-	return strings.EqualFold(u.Host, r.Host)
 }

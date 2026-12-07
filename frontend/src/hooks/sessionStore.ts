@@ -1,3 +1,4 @@
+import { uiConfig } from "@/config/ui.config";
 import { parseSecretString } from "@/crypto/crockford";
 import {
   deriveIdentity,
@@ -18,6 +19,7 @@ import {
 } from "@/hooks/sessionStateReducer";
 import { reportTransferStat } from "@/hooks/useSiteStats";
 import { clearAllOpfsResumeFiles } from "@/storage/opfs.sink";
+import { clearAllPendingSendFiles } from "@/storage/pendingSendStore";
 import { FileTransferEngine } from "@/transfer/fileTransferEngine";
 import { RoomSession, type RoomResumeRequest } from "@/transport/roomSession";
 import {
@@ -27,7 +29,7 @@ import {
 } from "@/transport/sessionResumeStore";
 import type { ErrorCode } from "@/types/error";
 import type { DerivedIdentity } from "@/types/identity";
-import type { FileMetaPayload } from "@/types/protocol";
+import type { ChatItem, FileMetaPayload } from "@/types/protocol";
 
 export interface SessionStoreDeps {
   acquireWakeLock: () => Promise<void>;
@@ -41,6 +43,8 @@ export class SessionStore {
   private transfer: FileTransferEngine | null = null;
   private pendingRestoredOffers: FileMetaPayload[];
   private readonly pendingAutoResume: Set<string>;
+  private pendingInboundFiles: ChatItem[] = [];
+  private inboundFileBatchTimer: ReturnType<typeof setTimeout> | null = null;
   private leftViaPageHide = false;
 
   constructor(
@@ -87,9 +91,30 @@ export class SessionStore {
     });
   };
 
+  private flushInboundFiles = (): void => {
+    if (this.inboundFileBatchTimer !== null) {
+      clearTimeout(this.inboundFileBatchTimer);
+      this.inboundFileBatchTimer = null;
+    }
+    if (this.pendingInboundFiles.length === 0) return;
+    const batch = this.pendingInboundFiles;
+    this.pendingInboundFiles = [];
+    this.dispatch({ type: "ADD_MESSAGES", items: batch });
+  };
+
+  private clearInboundFileBatch = (): void => {
+    if (this.inboundFileBatchTimer !== null) {
+      clearTimeout(this.inboundFileBatchTimer);
+      this.inboundFileBatchTimer = null;
+    }
+    this.pendingInboundFiles = [];
+  };
+
   resetSessionToEntry = (errorCode?: ErrorCode): void => {
+    this.clearInboundFileBatch();
     clearSessionResume();
     void clearAllOpfsResumeFiles();
+    void clearAllPendingSendFiles();
     this.pendingRestoredOffers = [];
     this.pendingAutoResume.clear();
     this.session?.destroy();
@@ -146,7 +171,25 @@ export class SessionStore {
         getCipher: () => this.session?.getCipher() ?? null,
         acquireWakeLock: this.deps.acquireWakeLock,
         releaseWakeLock: this.deps.releaseWakeLock,
-        onChatItemAdd: (item) => this.dispatch({ type: "ADD_MESSAGE", item }),
+        onChatItemAdd: (item) => {
+          if (item.kind === "file" && item.sender === "peer" && uiConfig.inboundFileBatchMs > 0) {
+            this.pendingInboundFiles.push(item);
+            if (this.inboundFileBatchTimer !== null) {
+              clearTimeout(this.inboundFileBatchTimer);
+            }
+            this.inboundFileBatchTimer = setTimeout(
+              this.flushInboundFiles,
+              uiConfig.inboundFileBatchMs,
+            );
+            return;
+          }
+          this.flushInboundFiles();
+          this.dispatch({ type: "ADD_MESSAGE", item });
+        },
+        onChatItemsAdd: (items) => {
+          this.flushInboundFiles();
+          this.dispatch({ type: "ADD_MESSAGES", items });
+        },
         onFileItemUpdate: (fileId, patch) =>
           this.dispatch({ type: "UPDATE_FILE_MESSAGE", fileId, patch }),
         onMessagesRead: (ids) =>
@@ -168,13 +211,35 @@ export class SessionStore {
   ): Promise<void> => {
     const { session, transfer } = this.ensureInstances();
     transfer.resetTransfers();
+    transfer.setRoomId(derived.roomId);
     if (resume) {
       const offers =
         restoredOffers && restoredOffers.length > 0 ? restoredOffers : this.pendingRestoredOffers;
       if (offers.length > 0) {
         transfer.restoreOfferedFiles(offers);
       }
+      const restoredSendIds = await transfer.restorePendingSendFiles(derived.roomId);
+      for (const item of this.state.messages) {
+        if (item.kind !== "file" || item.sender !== "self") continue;
+        if (item.status === "offered" && !restoredSendIds.has(item.fileId)) {
+          this.dispatch({
+            type: "UPDATE_FILE_MESSAGE",
+            fileId: item.fileId,
+            patch: { status: "expired", speedBytesPerSec: undefined },
+          });
+        } else if (item.status === "transferring") {
+          this.dispatch({
+            type: "UPDATE_FILE_MESSAGE",
+            fileId: item.fileId,
+            patch: {
+              status: restoredSendIds.has(item.fileId) ? "offered" : "failed",
+              speedBytesPerSec: undefined,
+            },
+          });
+        }
+      }
     } else {
+      void clearAllPendingSendFiles();
       this.pendingRestoredOffers = [];
       this.pendingAutoResume.clear();
     }
@@ -249,12 +314,20 @@ export class SessionStore {
     await this.transfer?.sendFile(file);
   };
 
+  sendFiles = async (files: File[]): Promise<void> => {
+    await this.transfer?.sendFiles(files);
+  };
+
   acceptOfferedFile = async (fileId: string): Promise<void> => {
     await this.transfer?.acceptOfferedFile(fileId);
   };
 
   acceptOfferedFiles = async (fileIds: string[]): Promise<void> => {
     await this.transfer?.acceptOfferedFiles(fileIds);
+  };
+
+  previewOfferedFile = async (fileId: string): Promise<void> => {
+    await this.transfer?.previewOfferedFile(fileId);
   };
 
   deleteMessage = (id: string): void => {
@@ -321,6 +394,7 @@ export class SessionStore {
   };
 
   destroy = (): void => {
+    this.clearInboundFileBatch();
     this.session?.destroy();
     this.session = null;
     this.transfer?.resetTransfers();

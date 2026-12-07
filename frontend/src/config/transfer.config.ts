@@ -22,6 +22,9 @@ export interface TransferConfig {
   readonly maxInboundMessages: number;
   readonly maxInlineImageDim: number;
   readonly maxInlineImagePixels: number;
+  readonly mediaPreviewMaxBytes: number;
+  readonly reloadSendCacheMaxBytes: number;
+  readonly reloadSendCacheMaxAgeMs: number;
 }
 
 export const transferConfig: TransferConfig = {
@@ -46,4 +49,7 @@ export const transferConfig: TransferConfig = {
   maxInboundMessages: envNumber("VITE_MAX_INBOUND_MESSAGES", 2000),
   maxInlineImageDim: envNumber("VITE_MAX_INLINE_IMAGE_DIM", 4096),
   maxInlineImagePixels: envNumber("VITE_MAX_INLINE_IMAGE_PIXELS", 16_777_216),
+  mediaPreviewMaxBytes: envNumber("VITE_MEDIA_PREVIEW_MAX_BYTES", 100 * 1024 * 1024),
+  reloadSendCacheMaxBytes: envNumber("VITE_RELOAD_SEND_CACHE_MAX_BYTES", 256 * 1024 * 1024),
+  reloadSendCacheMaxAgeMs: envNumber("VITE_RELOAD_SEND_CACHE_MAX_AGE_MS", 10 * 60 * 1000),
 };

@@ -4,6 +4,7 @@ import { deriveIdentity, extractAndScrubFragmentSecret } from "@/crypto/derive";
 import { normalizeError } from "@/errors/appError";
 import type { SessionStore } from "@/hooks/sessionStore";
 import { isInAppBrowser } from "@/lib/browser";
+import { clearAllPendingSendFiles } from "@/storage/pendingSendStore";
 import {
   clearSessionResume,
   loadSessionResume,
@@ -86,6 +87,7 @@ export function useSessionBootstrap(store: SessionStore): void {
           store.dispatch({ type: "PATCH", patch: { restoringSession: false } });
         }
       } else {
+        void clearAllPendingSendFiles();
         store.dispatch({ type: "PATCH", patch: { restoringSession: false } });
       }
     } else {

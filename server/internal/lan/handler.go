@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,22 +13,8 @@ import (
 	"origodrop/server/internal/config"
 	"origodrop/server/internal/errs"
 	"origodrop/server/internal/middleware"
+	"origodrop/server/internal/wsconn"
 )
-
-type wsConnWrapper struct {
-	conn *websocket.Conn
-	mu   sync.Mutex
-}
-
-func (w *wsConnWrapper) SendText(ctx context.Context, data []byte) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.conn.Write(ctx, websocket.MessageText, data)
-}
-
-func (w *wsConnWrapper) Close(code int, reason string) error {
-	return w.conn.Close(websocket.StatusCode(code), reason)
-}
 
 func StatusHandler(cfg config.LANConfig) http.HandlerFunc {
 	resp := StatusResponse{
@@ -81,7 +64,7 @@ func (h *Handler) SetDraining(v bool) {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.isOriginAllowed(r) {
+	if !middleware.IsOriginAllowed(r, h.allowedOrigins) {
 		errs.WriteHTTP(w, errs.OriginForbidden)
 		return
 	}
@@ -107,7 +90,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		maxBytes = 4096
 	}
 	conn.SetReadLimit(maxBytes)
-	wrapper := &wsConnWrapper{conn: conn}
+	wrapper := wsconn.New(conn, 16, h.cfg.WriteTimeout)
+	defer wrapper.StopNow()
 
 	hello, ok := h.readHello(r.Context(), conn)
 	if !ok {
@@ -153,7 +137,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	h.startPingLoop(ctx, wrapper)
+	wsconn.StartPingLoop(ctx, wrapper, h.cfg.HeartbeatInterval, h.cfg.WriteTimeout, Envelope{V: 1, Type: "ping"})
 	h.readLoop(ctx, conn, entry)
 }
 
@@ -179,8 +163,15 @@ func (h *Handler) readHello(parent context.Context, conn *websocket.Conn) (Envel
 }
 
 func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, entry *peerEntry) {
+	interval := h.cfg.HeartbeatInterval
+	if interval <= 0 {
+		interval = 25 * time.Second
+	}
+	readTimeout := interval * 3
 	for {
-		msgType, data, err := conn.Read(ctx)
+		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
+		msgType, data, err := conn.Read(readCtx)
+		cancel()
 		if err != nil {
 			return
 		}
@@ -307,55 +298,6 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, entry *pee
 	}
 }
 
-func (h *Handler) startPingLoop(ctx context.Context, conn PeerConn) {
-	interval := h.cfg.HeartbeatInterval
-	if interval <= 0 {
-		interval = 25 * time.Second
-	}
-	ticker := time.NewTicker(interval)
-	go func() {
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				h.sendEnvelope(conn, Envelope{V: 1, Type: "ping"})
-			}
-		}
-	}()
-}
-
 func (h *Handler) sendEnvelope(conn PeerConn, env Envelope) {
-	b, err := json.Marshal(env)
-	if err != nil {
-		return
-	}
-	timeout := h.cfg.WriteTimeout
-	if timeout <= 0 {
-		timeout = 5 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	_ = conn.SendText(ctx, b)
-}
-
-func (h *Handler) isOriginAllowed(r *http.Request) bool {
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
-		return false
-	}
-	u, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	if len(h.allowedOrigins) > 0 {
-		for _, allowed := range h.allowedOrigins {
-			if strings.EqualFold(origin, allowed) {
-				return true
-			}
-		}
-		return false
-	}
-	return strings.EqualFold(u.Host, r.Host)
+	wsconn.SendJSON(conn, env, h.cfg.WriteTimeout)
 }

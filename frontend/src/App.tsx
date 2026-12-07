@@ -59,8 +59,10 @@ export function App() {
     abortHandshakeTimeout,
     sendText,
     sendFile,
+    sendFiles,
     acceptOfferedFile,
     acceptOfferedFiles,
+    previewOfferedFile,
     deleteMessage,
     markMessagesRead,
     getTransferMemoryBytes,
@@ -219,8 +221,10 @@ export function App() {
                 messages={messages}
                 onSendText={(val) => wrapAction(() => sendText(val))}
                 onSendFile={(f) => wrapAction(() => sendFile(f))}
+                onSendFiles={(files) => wrapAction(() => sendFiles(files))}
                 onAcceptFile={(id) => wrapAction(() => acceptOfferedFile(id))}
                 onAcceptFiles={(ids) => wrapAction(() => acceptOfferedFiles(ids))}
+                onPreviewFile={(id) => wrapAction(() => previewOfferedFile(id))}
                 onDeleteMessage={deleteMessage}
                 onMarkRead={markMessagesRead}
                 getTransferMemoryBytes={getTransferMemoryBytes}

@@ -13,11 +13,15 @@ export interface InitialRestoreState {
   autoResumeFileIds: string[];
 }
 
-export function restoreMessagesAfterReload(messages: ChatItem[]): ChatItem[] {
+export function restoreMessagesAfterReload(
+  messages: ChatItem[],
+  autoResumeFileIds: string[] = [],
+): ChatItem[] {
+  const resumeSet = new Set(autoResumeFileIds);
   return messages.map((item) => {
     if (item.kind !== "file") return item;
-    if (item.sender === "self" && (item.status === "transferring" || item.status === "offered")) {
-      return { ...item, status: "failed", speedBytesPerSec: undefined };
+    if (item.sender === "peer" && item.status === "transferring" && !resumeSet.has(item.fileId)) {
+      return { ...item, status: "offered", progress: 0, speedBytesPerSec: undefined };
     }
     return { ...item, speedBytesPerSec: undefined };
   });
@@ -52,7 +56,9 @@ export function detectInitialRestore(): InitialRestoreState {
       wasPaired: stored.wasPaired,
       entryMode: stored.entryMode,
       roomCreatedAt: snapshot?.roomCreatedAt ?? null,
-      messages: snapshot ? restoreMessagesAfterReload(snapshot.messages) : [],
+      messages: snapshot
+        ? restoreMessagesAfterReload(snapshot.messages, snapshot.autoResumeFileIds)
+        : [],
       offeredFiles: snapshot?.offeredFiles ?? [],
       autoResumeFileIds: snapshot?.autoResumeFileIds ?? [],
     };

@@ -23,8 +23,10 @@ export interface RoomStageProps {
   messages: ChatItem[];
   onSendText: (text: string) => Promise<void>;
   onSendFile: (file: File) => Promise<void>;
+  onSendFiles: (files: File[]) => Promise<void>;
   onAcceptFile: (fileId: string) => Promise<void>;
   onAcceptFiles: (fileIds: string[]) => Promise<void>;
+  onPreviewFile: (fileId: string) => Promise<void>;
   onDeleteMessage: (id: string) => void;
   onMarkRead: (ids: string[]) => void;
   getTransferMemoryBytes: () => number;
@@ -42,8 +44,10 @@ export function RoomStage({
   messages,
   onSendText,
   onSendFile,
+  onSendFiles,
   onAcceptFile,
   onAcceptFiles,
+  onPreviewFile,
   onDeleteMessage,
   onMarkRead,
   getTransferMemoryBytes,
@@ -166,6 +170,7 @@ export function RoomStage({
           columnOffsetClass={columnOffsetClass}
           onAcceptFile={onAcceptFile}
           onAcceptFiles={onAcceptFiles}
+          onPreviewFile={onPreviewFile}
           onDeleteMessage={onDeleteMessage}
           onMarkRead={onMarkRead}
           onOpenExternalUrl={onOpenExternalUrl}
@@ -183,6 +188,7 @@ export function RoomStage({
               onClearPendingFiles={clearPendingFiles}
               onSendText={onSendText}
               onSendFile={onSendFile}
+              onSendFiles={onSendFiles}
             />
           </div>
         </div>

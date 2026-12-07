@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        VITE_APP_VERSION: "${VITE_APP_VERSION:-v1.2.15}"
+        VITE_APP_VERSION: "${VITE_APP_VERSION:-v1.2.16}"
         VITE_ENABLE_LAN_DISCOVERY: "${VITE_ENABLE_LAN_DISCOVERY:-false}"
         VITE_GITHUB_URL: "${VITE_GITHUB_URL:-https://github.com/mensorigo/OrigoDrop}"
         VITE_FEEDBACK_URL: "${VITE_FEEDBACK_URL:-https://github.com/mensorigo/OrigoDrop/issues}"
@@ -23,6 +23,7 @@ services:
       ENABLE_RELAY: "${ENABLE_RELAY:-true}"
       ENABLE_RECONNECT: "${ENABLE_RECONNECT:-true}"
       ENABLE_ICE_RESTART: "${ENABLE_ICE_RESTART:-true}"
+      ENABLE_MANUAL_SAS: "${ENABLE_MANUAL_SAS:-false}"
       DRAIN_TIMEOUT: "${DRAIN_TIMEOUT:-5m}"
       STATIC_DIR: "${STATIC_DIR:-}"
       STATS_FILE: "${STATS_FILE:-/app/data/stats.json}"

@@ -17,10 +17,13 @@ const FORBIDDEN_IMPORTS = {
   ]),
   components: new Set(["crypto", "transport", "transfer", "storage"]),
   views: new Set(["crypto", "transport", "transfer", "storage"]),
-  crypto: new Set(["transport", "transfer", "storage", "hooks", "components", "views"]),
-  transport: new Set(["transfer", "storage", "hooks", "components", "views"]),
-  transfer: new Set(["hooks", "components", "views"]),
-  storage: new Set(["transport", "transfer", "hooks", "components", "views"]),
+  crypto: new Set(["transport", "transfer", "storage", "hooks", "components", "views", "features"]),
+  transport: new Set(["transfer", "storage", "hooks", "components", "views", "features"]),
+  transfer: new Set(["hooks", "components", "views", "features"]),
+  storage: new Set(["transport", "transfer", "hooks", "components", "views", "features"]),
+  lib: new Set(["crypto", "transport", "transfer", "storage", "hooks", "components", "views", "features"]),
+  hooks: new Set(["components", "views", "features"]),
+  features: new Set(["views", "hooks", "transport", "transfer", "storage"]),
 };
 
 const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)["']([^"']+)["']/gm;

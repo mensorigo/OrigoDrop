@@ -6,7 +6,10 @@ import type { ErrorCode } from "@/types/error";
 import type { DerivedIdentity } from "@/types/identity";
 import type { TransportChannel } from "@/transport/channel.interface";
 import { createReconnectService, type ReconnectService } from "@/transport/reconnectService";
-import { decideSocketCloseAction } from "@/transport/roomDisconnectPolicy";
+import {
+  decideSocketCloseAction,
+  decideTransportDropAction,
+} from "@/transport/roomDisconnectPolicy";
 import { fetchRuntimeTransportConfig, RoomSignalClient } from "@/transport/roomSignalClient";
 import { RoomTransportRunner } from "@/transport/roomTransportRunner";
 import { SessionHandshakeController } from "@/transport/sessionHandshakeController";
@@ -344,17 +347,23 @@ export class RoomSession {
   }
 
   private handleTransportDrop(wsOpen: boolean): void {
-    if (!this.wasPairedSession || this.roomState !== "ready") return;
-    if (this.peerReconnecting) {
+    const action = decideTransportDropAction({
+      wasPaired: this.wasPairedSession,
+      roomState: this.roomState,
+      peerReconnecting: this.peerReconnecting,
+      wsOpen,
+    });
+    if (action.kind === "ignore") return;
+    if (action.kind === "wait_peer_reconnect") {
       this.suspendActiveTransport();
       this.setRoomState("reconnecting");
       return;
     }
-    if (!wsOpen) {
+    if (action.kind === "try_reconnect") {
       if (!this.tryScheduleReconnect()) this.callbacks.onDissolved("ERR_CONN_INTERRUPTED");
       return;
     }
-    this.callbacks.onDissolved("ERR_ROOM_DISSOLVED");
+    this.callbacks.onDissolved(action.code);
   }
 
   private handleSocketClose(ev: CloseEvent): void {

@@ -76,9 +76,9 @@ export async function createRawImageUrls(
   }
 }
 
-export function triggerOctetStreamDownload(chunks: Uint8Array[], filename: string): void {
+export function triggerOctetStreamDownload(chunks: BlobPart[], filename: string): void {
   const safeName = sanitizeFilename(filename);
-  const blob = new Blob(chunks as BlobPart[], { type: "application/octet-stream" });
+  const blob = new Blob(chunks, { type: "application/octet-stream" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

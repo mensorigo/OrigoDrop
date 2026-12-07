@@ -2,6 +2,7 @@ import { Check, CheckCheck, CheckSquare, Download, Square } from "lucide-react";
 import { memo, useEffect, useRef, type MouseEvent, type TouchEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { FileMessageCard } from "@/components/room/FileMessageCard";
+import type { PreviewableMediaItem } from "@/components/room/MediaLightbox";
 import { uiConfig } from "@/config/ui.config";
 import { formatBytes } from "@/lib/format";
 import type { ChatItem } from "@/types/protocol";
@@ -13,6 +14,7 @@ export interface MessageBubbleProps {
   onToggleSelect?: (itemId: string) => void;
   onOpenContextMenu: (item: ChatItem, x: number, y: number) => void;
   onAcceptFile: (fileId: string) => Promise<void>;
+  onOpenPreview?: (item: PreviewableMediaItem) => void;
   onOpenExternalUrl: (url: string) => void;
 }
 
@@ -81,6 +83,7 @@ export const MessageBubble = memo(function MessageBubble({
   onToggleSelect,
   onOpenContextMenu,
   onAcceptFile,
+  onOpenPreview,
   onOpenExternalUrl,
 }: MessageBubbleProps) {
   const { t } = useTranslation();
@@ -201,7 +204,17 @@ export const MessageBubble = memo(function MessageBubble({
               <img
                 src={item.bitmapUrl}
                 alt={item.name}
-                className="max-h-64 rounded-xl object-contain"
+                onClick={
+                  !selectable && onOpenPreview
+                    ? (e) => {
+                        e.stopPropagation();
+                        onOpenPreview(item);
+                      }
+                    : undefined
+                }
+                className={`max-h-64 rounded-xl object-contain ${
+                  !selectable && onOpenPreview ? "cursor-zoom-in" : ""
+                }`}
               />
             )}
             <div
@@ -245,6 +258,7 @@ export const MessageBubble = memo(function MessageBubble({
             formattedTime={formatTime(item.timestamp)}
             readReceipt={<ReadReceiptTag read={item.read} isSelf={isSelf} />}
             onAcceptFile={onAcceptFile}
+            onOpenPreview={onOpenPreview}
           />
         )}
       </div>

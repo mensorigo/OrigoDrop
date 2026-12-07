@@ -13,6 +13,9 @@ export interface UIConfig {
   readonly exitSafetyMs: number;
   readonly handshakeTimeoutMs: number;
   readonly syncWaitTimeoutMs: number;
+  readonly fileGroupMinCount: number;
+  readonly fileGroupWindowMs: number;
+  readonly inboundFileBatchMs: number;
 }
 
 export const uiConfig: UIConfig = {
@@ -28,4 +31,7 @@ export const uiConfig: UIConfig = {
   exitSafetyMs: envNumber("VITE_EXIT_SAFETY_MS", 320),
   handshakeTimeoutMs: envNumber("VITE_HANDSHAKE_TIMEOUT_MS", 8000),
   syncWaitTimeoutMs: envNumber("VITE_SYNC_WAIT_TIMEOUT_MS", 4500),
+  fileGroupMinCount: envNumber("VITE_FILE_GROUP_MIN_COUNT", 4),
+  fileGroupWindowMs: envNumber("VITE_FILE_GROUP_WINDOW_MS", 10_000),
+  inboundFileBatchMs: envNumber("VITE_INBOUND_FILE_BATCH_MS", 40),
 };

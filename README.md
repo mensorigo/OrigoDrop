@@ -93,7 +93,7 @@ docker compose up -d --build
 | `STUN_SERVERS` | Comma-separated STUN servers (defaults to domestic + dual-stack) | 4 STUN servers |
 | `TURN_URLS` / `TURN_SECRET` | Optional TURN servers & RFC 8489 HMAC secret (`TURN_TTL` default `6h`) | empty |
 | `ADMIN_TOKEN` | Bearer token enabling `POST/DELETE /api/admin/notices` (disabled if empty or `< 16` chars) | empty |
-| `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.2.15` |
+| `VITE_APP_VERSION` | Footer version string at frontend build time | `v1.2.16` |
 
 > Enable HTTPS / WSS in production (required by WebCrypto and WebRTC) and allow WebSocket upgrades on your reverse proxy. For zero-disconnect backend upgrades, pair `GET /healthz` (`503` while draining) with blue-green upstreams in Caddy/Nginx. See [`.env.example`](.env.example) for a ready-to-use template, [`docs/DEPLOY.md`](docs/DEPLOY.md) for automated single-binary deployment via GitHub Actions, and [`server/internal/config/config.go`](server/internal/config/config.go) for additional options.
 

@@ -152,8 +152,9 @@ export interface FileChatItem extends ChatItemBase {
   size: number;
   progress: number;
   speedBytesPerSec?: number;
-  status: "offered" | "transferring" | "completed" | "failed";
+  status: "offered" | "transferring" | "completed" | "failed" | "expired";
   thumbnail?: string;
+  previewUrl?: string;
   mediaKind?: "image" | "video";
   duration?: number;
 }

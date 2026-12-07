@@ -41,9 +41,10 @@ export interface FileTransferEngineDeps {
   acquireWakeLock: () => Promise<void>;
   releaseWakeLock: () => Promise<void>;
   onChatItemAdd: (item: ChatItem) => void;
+  onChatItemsAdd?: (items: ChatItem[]) => void;
   onFileItemUpdate: (
     fileId: string,
-    patch: Partial<Pick<FileChatItem, "progress" | "status" | "speedBytesPerSec">>,
+    patch: Partial<Pick<FileChatItem, "progress" | "status" | "speedBytesPerSec" | "previewUrl">>,
   ) => void;
   onMessagesRead: (ids: string[]) => void;
   onTransferBytes: (bytes: number) => void;
@@ -66,6 +67,7 @@ export class FileTransferEngine {
       acquireWakeLock: deps.acquireWakeLock,
       releaseWakeLock: deps.releaseWakeLock,
       onChatItemAdd: deps.onChatItemAdd,
+      onChatItemsAdd: deps.onChatItemsAdd,
       onFileItemUpdate: deps.onFileItemUpdate,
       onTransferBytes: deps.onTransferBytes,
       onError: deps.onError,
@@ -105,6 +107,14 @@ export class FileTransferEngine {
 
   restoreOfferedFiles(offers: FileMetaPayload[]): void {
     this.receiver.restoreOfferedFiles(offers);
+  }
+
+  setRoomId(roomId: string | null): void {
+    this.sender.setRoomId(roomId);
+  }
+
+  async restorePendingSendFiles(roomId: string): Promise<Set<string>> {
+    return this.sender.restorePendingFiles(roomId);
   }
 
   getActiveReceiveFileIds(): string[] {
@@ -159,6 +169,10 @@ export class FileTransferEngine {
     await this.sender.offerFile(file);
   }
 
+  async sendFiles(files: File[]): Promise<void> {
+    await this.sender.offerFiles(files);
+  }
+
   async acceptOfferedFile(
     fileId: string,
     options?: { skipFilePicker?: boolean },
@@ -168,6 +182,10 @@ export class FileTransferEngine {
 
   async acceptOfferedFiles(fileIds: string[]): Promise<void> {
     await this.receiver.acceptFiles(fileIds);
+  }
+
+  async previewOfferedFile(fileId: string): Promise<void> {
+    await this.receiver.previewFile(fileId);
   }
 
   discardFile(fileId: string): void {

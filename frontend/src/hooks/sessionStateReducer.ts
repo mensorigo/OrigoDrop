@@ -35,10 +35,11 @@ export type SessionAction =
   | { type: "PREPARE_FRESH_ENTRY"; entryMode: EntryMode }
   | { type: "APPLY_CONNECT"; identity: DerivedIdentity; roomCreatedAt: number }
   | { type: "ADD_MESSAGE"; item: ChatItem }
+  | { type: "ADD_MESSAGES"; items: ChatItem[] }
   | {
       type: "UPDATE_FILE_MESSAGE";
       fileId: string;
-      patch: Partial<Pick<FileChatItem, "progress" | "status" | "speedBytesPerSec">>;
+      patch: Partial<Pick<FileChatItem, "progress" | "status" | "speedBytesPerSec" | "previewUrl">>;
     }
   | { type: "MARK_MESSAGES_READ"; sender: "self" | "peer"; ids: string[] }
   | { type: "DELETE_MESSAGE"; id: string };
@@ -107,6 +108,12 @@ export function sessionStateReducer(
       return {
         ...state,
         messages: [...state.messages, action.item],
+      };
+    case "ADD_MESSAGES":
+      if (action.items.length === 0) return state;
+      return {
+        ...state,
+        messages: [...state.messages, ...action.items],
       };
     case "UPDATE_FILE_MESSAGE":
       return {

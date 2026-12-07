@@ -1,7 +1,11 @@
-import { ChevronDown, ListChecks } from "lucide-react";
+import { ChevronDown, FolderClosed, ListChecks } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BatchActionBar } from "@/components/room/BatchActionBar";
+import { FileFolderCard } from "@/components/room/FileFolderCard";
+import { FileFolderModal } from "@/components/room/FileFolderModal";
+import { buildChatFeedEntries } from "@/components/room/fileGroupHelper";
+import { MediaLightbox, type PreviewableMediaItem } from "@/components/room/MediaLightbox";
 import { MessageBubble } from "@/components/room/MessageBubble";
 import { MessageContextMenu } from "@/components/room/MessageContextMenu";
 import { RoomEmptyState } from "@/components/room/RoomEmptyState";
@@ -13,6 +17,7 @@ export interface ChatFeedProps {
   columnOffsetClass: string;
   onAcceptFile: (fileId: string) => Promise<void>;
   onAcceptFiles: (fileIds: string[]) => Promise<void>;
+  onPreviewFile: (fileId: string) => Promise<void>;
   onDeleteMessage: (id: string) => void;
   onMarkRead: (ids: string[]) => void;
   onOpenExternalUrl: (url: string) => void;
@@ -29,6 +34,7 @@ export function ChatFeed({
   columnOffsetClass,
   onAcceptFile,
   onAcceptFiles,
+  onPreviewFile,
   onDeleteMessage,
   onMarkRead,
   onOpenExternalUrl,
@@ -42,6 +48,12 @@ export function ChatFeed({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchAccepting, setBatchAccepting] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(() => new Set());
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    activeId: string;
+    scopeIds?: string[];
+  } | null>(null);
 
   useReadReceipts(scrollRef, messages, onMarkRead);
 
@@ -62,6 +74,9 @@ export function ChatFeed({
     });
     if (messages.length === 0) {
       setSelectMode(false);
+      setExpandedGroupIds(new Set());
+      setActiveFolderId(null);
+      setPreviewState(null);
     }
   }, [messages]);
 
@@ -169,8 +184,61 @@ export function ChatFeed({
     feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
 
+  const expandGroup = useCallback((groupId: string) => {
+    setExpandedGroupIds((prev) => {
+      if (prev.has(groupId)) return prev;
+      const next = new Set(prev);
+      next.add(groupId);
+      return next;
+    });
+  }, []);
+
+  const collapseGroup = useCallback((groupId: string) => {
+    setExpandedGroupIds((prev) => {
+      if (!prev.has(groupId)) return prev;
+      const next = new Set(prev);
+      next.delete(groupId);
+      return next;
+    });
+  }, []);
+
   const showBatchBar = selectMode && messages.length > 0;
   const showMultiSelectPill = !selectMode && receivableFiles.length >= 2;
+
+  const { entries, groupsById, itemToGroupId } = useMemo(() => {
+    if (showBatchBar) {
+      const all = buildChatFeedEntries(messages, new Set());
+      return buildChatFeedEntries(messages, new Set(all.groupsById.keys()));
+    }
+    return buildChatFeedEntries(messages, expandedGroupIds);
+  }, [expandedGroupIds, messages, showBatchBar]);
+
+  const allMediaItems = useMemo(
+    () =>
+      messages.filter(
+        (m): m is PreviewableMediaItem =>
+          m.kind === "image" ||
+          (m.kind === "file" && (m.mediaKind === "image" || m.mediaKind === "video")),
+      ),
+    [messages],
+  );
+
+  const lightboxItems = useMemo(() => {
+    if (!previewState) return [];
+    if (!previewState.scopeIds) return allMediaItems;
+    const scopeSet = new Set(previewState.scopeIds);
+    return allMediaItems.filter((item) => scopeSet.has(item.id));
+  }, [allMediaItems, previewState]);
+
+  const handleOpenPreview = useCallback((item: PreviewableMediaItem, scopeIds?: string[]) => {
+    setPreviewState({ activeId: item.id, scopeIds });
+  }, []);
+
+  const activeFolderGroup = activeFolderId ? (groupsById.get(activeFolderId) ?? null) : null;
+  const contextMenuGroupId = contextMenu ? itemToGroupId.get(contextMenu.item.id) : undefined;
+  const canCollapseFromMenu =
+    contextMenuGroupId !== undefined && expandedGroupIds.has(contextMenuGroupId);
+  const seenExpandedHeaders = new Set<string>();
 
   return (
     <>
@@ -206,18 +274,57 @@ export function ChatFeed({
             {messages.length === 0 ? (
               <RoomEmptyState />
             ) : (
-              messages.map((item) => (
-                <MessageBubble
-                  key={item.id}
-                  item={item}
-                  selectable={showBatchBar}
-                  selected={showBatchBar && selectedSet.has(item.id)}
-                  onToggleSelect={showBatchBar ? toggleSelectItem : undefined}
-                  onOpenContextMenu={handleOpenContextMenu}
-                  onAcceptFile={onAcceptFile}
-                  onOpenExternalUrl={onOpenExternalUrl}
-                />
-              ))
+              entries.map((entry) => {
+                if (entry.kind === "folder") {
+                  return (
+                    <FileFolderCard
+                      key={entry.group.id}
+                      group={entry.group}
+                      onOpenModal={setActiveFolderId}
+                      onExpand={expandGroup}
+                      onAcceptFiles={onAcceptFiles}
+                    />
+                  );
+                }
+                const showCollapsePill =
+                  !showBatchBar &&
+                  entry.groupId !== undefined &&
+                  !seenExpandedHeaders.has(entry.groupId);
+                if (showCollapsePill && entry.groupId) {
+                  seenExpandedHeaders.add(entry.groupId);
+                }
+                const collapseGroupId = entry.groupId;
+                return (
+                  <div key={entry.item.id} className="space-y-1.5">
+                    {showCollapsePill && collapseGroupId && (
+                      <div
+                        className={`flex ${
+                          entry.item.sender === "self" ? "justify-end" : "justify-start"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => collapseGroup(collapseGroupId)}
+                          className="surface-frosted inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          <FolderClosed className="h-3 w-3 text-[#5458F7]" />
+                          <span>{t("chat.folderCollapse")}</span>
+                        </button>
+                      </div>
+                    )}
+                    <MessageBubble
+                      item={entry.item}
+                      selectable={showBatchBar}
+                      selected={showBatchBar && selectedSet.has(entry.item.id)}
+                      onToggleSelect={showBatchBar ? toggleSelectItem : undefined}
+                      onOpenContextMenu={handleOpenContextMenu}
+                      onAcceptFile={onAcceptFile}
+                      onOpenPreview={handleOpenPreview}
+                      onOpenExternalUrl={onOpenExternalUrl}
+                    />
+                  </div>
+                );
+              })
             )}
 
             <div ref={feedEndRef} />
@@ -260,12 +367,34 @@ export function ChatFeed({
           item={contextMenu.item}
           x={contextMenu.x}
           y={contextMenu.y}
+          collapsibleGroupId={canCollapseFromMenu ? contextMenuGroupId : undefined}
           onClose={closeContextMenu}
           onSaveFile={(fileId) => void onAcceptFile(fileId)}
+          onCollapseGroup={collapseGroup}
           onEnterMultiSelect={enterSelectMode}
           onDelete={onDeleteMessage}
         />
       )}
+
+      <FileFolderModal
+        group={activeFolderGroup}
+        onClose={() => setActiveFolderId(null)}
+        onExpandToFeed={expandGroup}
+        onAcceptFile={onAcceptFile}
+        onAcceptFiles={onAcceptFiles}
+        onOpenPreview={(item, scopeIds) => handleOpenPreview(item, scopeIds)}
+      />
+
+      <MediaLightbox
+        items={lightboxItems}
+        activeId={previewState?.activeId ?? null}
+        onSelectId={(id) =>
+          setPreviewState((prev) => (prev ? { ...prev, activeId: id } : { activeId: id }))
+        }
+        onClose={() => setPreviewState(null)}
+        onPreviewFile={onPreviewFile}
+        onAcceptFile={onAcceptFile}
+      />
     </>
   );
 }

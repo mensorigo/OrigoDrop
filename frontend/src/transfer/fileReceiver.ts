@@ -1,9 +1,13 @@
 import { appConfig } from "@/config/app.config";
+import { transferConfig } from "@/config/transfer.config";
 import { toHex } from "@/crypto/derive";
 import { StreamingSha256 } from "@/crypto/sha256";
 import { AppError } from "@/errors/appError";
+import { inferMediaMime } from "@/lib/media";
 import { MemoryBlobSink } from "@/storage/blob.sink";
 import { OrderedChunkWriter } from "@/storage/orderedChunkWriter";
+import { MemoryPreviewSink } from "@/storage/preview.sink";
+import { triggerOctetStreamDownload } from "@/storage/sanitize";
 import type { FileSink } from "@/storage/sink.interface";
 import { createReceiveSink } from "@/storage/sinkFactory";
 import { runBatchReceive } from "@/transfer/batchReceiveRunner";
@@ -41,6 +45,7 @@ interface ActiveRecvFile {
   speedMeter: TransferSpeedMeter;
   addedMemoryBytes: number;
   batch: SaveBatchTracker;
+  isPreview?: boolean;
 }
 
 export interface FileReceiverDeps {
@@ -48,7 +53,7 @@ export interface FileReceiverDeps {
   onChatItemAdd: (item: ChatItem) => void;
   onFileItemUpdate: (
     fileId: string,
-    patch: Partial<Pick<FileChatItem, "progress" | "status" | "speedBytesPerSec">>,
+    patch: Partial<Pick<FileChatItem, "progress" | "status" | "speedBytesPerSec" | "previewUrl">>,
   ) => void;
   onSaveResult?: (result: SaveResultNotice) => void;
 }
@@ -65,10 +70,19 @@ export class FileReceiver {
   private readonly offers = new ReceiveOfferCatalog();
   private readonly watchdog = new StallWatchdog();
   private activeRecvFiles = new Map<string, ActiveRecvFile>();
+  private previewBlobs = new Map<string, { blob: Blob; url: string; size: number }>();
   private openingRecvIds = new Set<string>();
   private sessionMemUsed = 0;
 
   constructor(private readonly deps: FileReceiverDeps) {}
+
+  private previewCacheBytes(): number {
+    let total = 0;
+    for (const entry of this.previewBlobs.values()) {
+      total += entry.size;
+    }
+    return total;
+  }
 
   reset(): void {
     this.offers.clear();
@@ -78,6 +92,10 @@ export class FileReceiver {
       void recv.sink.abort();
     }
     this.activeRecvFiles.clear();
+    for (const entry of this.previewBlobs.values()) {
+      URL.revokeObjectURL(entry.url);
+    }
+    this.previewBlobs.clear();
     this.sessionMemUsed = 0;
   }
 
@@ -86,23 +104,40 @@ export class FileReceiver {
     for (const [fileId, recv] of this.activeRecvFiles.entries()) {
       recv.hashWriter.clear();
       void recv.sink.abort();
-      this.deps.onFileItemUpdate(fileId, { status: "failed", speedBytesPerSec: undefined });
+      if (recv.isPreview) {
+        this.deps.onFileItemUpdate(fileId, {
+          progress: 0,
+          status: "offered",
+          speedBytesPerSec: undefined,
+        });
+      } else {
+        this.deps.onFileItemUpdate(fileId, { status: "failed", speedBytesPerSec: undefined });
+      }
     }
     this.activeRecvFiles.clear();
-    this.sessionMemUsed = 0;
+    this.sessionMemUsed = this.previewCacheBytes();
   }
 
   pauseAllActive(): string[] {
     const pausedIds: string[] = [];
     this.watchdog.clearAll();
     for (const [fileId, recv] of this.activeRecvFiles.entries()) {
-      pausedIds.push(fileId);
       recv.hashWriter.clear();
-      void (recv.sink.pause ? recv.sink.pause() : recv.sink.abort());
-      this.deps.onFileItemUpdate(fileId, { speedBytesPerSec: undefined });
+      if (recv.isPreview) {
+        void recv.sink.abort();
+        this.deps.onFileItemUpdate(fileId, {
+          progress: 0,
+          status: "offered",
+          speedBytesPerSec: undefined,
+        });
+      } else {
+        pausedIds.push(fileId);
+        void (recv.sink.pause ? recv.sink.pause() : recv.sink.abort());
+        this.deps.onFileItemUpdate(fileId, { speedBytesPerSec: undefined });
+      }
     }
     this.activeRecvFiles.clear();
-    this.sessionMemUsed = 0;
+    this.sessionMemUsed = this.previewCacheBytes();
     return pausedIds;
   }
 
@@ -115,13 +150,17 @@ export class FileReceiver {
   }
 
   getActiveFileIds(): string[] {
-    return Array.from(this.activeRecvFiles.keys());
+    const ids: string[] = [];
+    for (const [id, recv] of this.activeRecvFiles.entries()) {
+      if (!recv.isPreview) ids.push(id);
+    }
+    return ids;
   }
 
   getActiveMemoryBytes(): number {
-    let total = 0;
+    let total = this.previewCacheBytes();
     for (const recv of this.activeRecvFiles.values()) {
-      if (recv.sink instanceof MemoryBlobSink) {
+      if (recv.sink instanceof MemoryBlobSink || recv.sink instanceof MemoryPreviewSink) {
         total += recv.sink.bytesWritten();
       }
     }
@@ -134,10 +173,43 @@ export class FileReceiver {
     if (this.activeRecvFiles.has(normalizedId)) {
       void this.cleanupRecv(normalizedId, true);
     }
+    const cached = this.previewBlobs.get(normalizedId);
+    if (cached) {
+      URL.revokeObjectURL(cached.url);
+      this.previewBlobs.delete(normalizedId);
+      this.sessionMemUsed = Math.max(0, this.sessionMemUsed - cached.size);
+    }
   }
 
   handleOfferMeta(meta: FileMetaPayload): void {
     this.deps.onChatItemAdd(this.offers.registerOffer(meta));
+  }
+
+  async previewFile(fileId: string): Promise<void> {
+    const normalizedId = normalizeFileId(fileId) ?? fileId;
+    if (
+      this.previewBlobs.has(normalizedId) ||
+      this.activeRecvFiles.has(normalizedId) ||
+      this.openingRecvIds.has(normalizedId)
+    ) {
+      return;
+    }
+    const meta = this.offers.get(normalizedId);
+    if (!meta) return;
+    if (meta.size > transferConfig.mediaPreviewMaxBytes) {
+      throw new AppError("ERR_FRAME_TOO_LARGE", true, "Media exceeds preview size limit");
+    }
+    if (this.sessionMemUsed + meta.size > appConfig.sessionMemoryMaxBytes) {
+      throw new AppError("ERR_STORAGE_FAILED", true, "Session memory limit exceeded");
+    }
+    this.openingRecvIds.add(normalizedId);
+    try {
+      const sink = new MemoryPreviewSink(transferConfig.mediaPreviewMaxBytes);
+      const batch = createBatchTracker(1, false);
+      await this.startWithSink(meta, sink, meta.size, batch, true);
+    } finally {
+      this.openingRecvIds.delete(normalizedId);
+    }
   }
 
   async acceptFile(fileId: string, options?: { skipFilePicker?: boolean }): Promise<void> {
@@ -145,6 +217,24 @@ export class FileReceiver {
     if (this.activeRecvFiles.has(normalizedId) || this.openingRecvIds.has(normalizedId)) return;
     const meta = this.offers.get(normalizedId);
     if (!meta) return;
+    const cached = this.previewBlobs.get(normalizedId);
+    if (cached) {
+      triggerOctetStreamDownload([cached.blob], meta.name);
+      this.offers.delete(normalizedId);
+      this.deps.onFileItemUpdate(normalizedId, {
+        progress: 100,
+        status: "completed",
+        speedBytesPerSec: undefined,
+      });
+      this.deps.onSaveResult?.({
+        id: crypto.randomUUID(),
+        succeeded: 1,
+        failed: 0,
+        total: 1,
+        isDirectory: false,
+      });
+      return;
+    }
     this.openingRecvIds.add(normalizedId);
     try {
       await this.openSinkAndStart(meta, undefined, options);
@@ -156,17 +246,40 @@ export class FileReceiver {
   async acceptFiles(fileIds: string[]): Promise<void> {
     const metas: FileMetaPayload[] = [];
     const reservedIds: string[] = [];
+    let instantSavedCount = 0;
     for (const id of fileIds) {
       const normalizedId = normalizeFileId(id) ?? id;
       if (this.activeRecvFiles.has(normalizedId) || this.openingRecvIds.has(normalizedId)) continue;
       const meta = this.offers.get(normalizedId);
-      if (meta) {
-        this.openingRecvIds.add(normalizedId);
-        reservedIds.push(normalizedId);
-        metas.push(meta);
+      if (!meta) continue;
+      const cached = this.previewBlobs.get(normalizedId);
+      if (cached) {
+        triggerOctetStreamDownload([cached.blob], meta.name);
+        this.offers.delete(normalizedId);
+        this.deps.onFileItemUpdate(normalizedId, {
+          progress: 100,
+          status: "completed",
+          speedBytesPerSec: undefined,
+        });
+        instantSavedCount += 1;
+        continue;
       }
+      this.openingRecvIds.add(normalizedId);
+      reservedIds.push(normalizedId);
+      metas.push(meta);
     }
-    if (metas.length === 0) return;
+    if (metas.length === 0) {
+      if (instantSavedCount > 0) {
+        this.deps.onSaveResult?.({
+          id: crypto.randomUUID(),
+          succeeded: instantSavedCount,
+          failed: 0,
+          total: instantSavedCount,
+          isDirectory: false,
+        });
+      }
+      return;
+    }
     try {
       await runBatchReceive(metas, {
         openSinkAndStart: (meta, batch) => this.openSinkAndStart(meta, batch),
@@ -193,15 +306,31 @@ export class FileReceiver {
       await recv.hashWriter.push(seq, plaintext);
     } catch (err) {
       await this.cleanupRecv(fileIdHex, true);
-      this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
-      recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
+      if (recv.isPreview) {
+        this.deps.onFileItemUpdate(fileIdHex, {
+          progress: 0,
+          status: "offered",
+          speedBytesPerSec: undefined,
+        });
+      } else {
+        this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
+        recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
+      }
       throw err;
     }
     const written = recv.sink.bytesWritten();
     if (written > recv.meta.size) {
       await this.cleanupRecv(fileIdHex, true);
-      this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
-      recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
+      if (recv.isPreview) {
+        this.deps.onFileItemUpdate(fileIdHex, {
+          progress: 0,
+          status: "offered",
+          speedBytesPerSec: undefined,
+        });
+      } else {
+        this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
+        recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
+      }
       throw new AppError("ERR_FRAME_TOO_LARGE", true, "Received bytes exceed declared file size");
     }
     recv.receivedBytes += Math.max(0, written - writtenBefore);
@@ -233,6 +362,7 @@ export class FileReceiver {
     if (!recv) return;
 
     let savedOk = false;
+    let previewCached = false;
     try {
       const sizeOk =
         comp.totalBytes === recv.meta.size && recv.sink.bytesWritten() === recv.meta.size;
@@ -247,7 +377,31 @@ export class FileReceiver {
       }
       if (!sizeOk || !shaOk) {
         await recv.sink.abort();
-        this.deps.onFileItemUpdate(normalizedId, { status: "failed", speedBytesPerSec: undefined });
+        if (recv.isPreview) {
+          this.deps.onFileItemUpdate(normalizedId, {
+            progress: 0,
+            status: "offered",
+            speedBytesPerSec: undefined,
+          });
+        } else {
+          this.deps.onFileItemUpdate(normalizedId, {
+            status: "failed",
+            speedBytesPerSec: undefined,
+          });
+        }
+      } else if (recv.isPreview && recv.sink instanceof MemoryPreviewSink) {
+        const mime = inferMediaMime(recv.meta.name, recv.meta.mediaKind);
+        const blob = recv.sink.toBlob(mime);
+        await recv.sink.close();
+        const url = URL.createObjectURL(blob);
+        this.previewBlobs.set(normalizedId, { blob, url, size: recv.meta.size });
+        previewCached = true;
+        this.deps.onFileItemUpdate(normalizedId, {
+          previewUrl: url,
+          progress: 0,
+          status: "offered",
+          speedBytesPerSec: undefined,
+        });
       } else {
         await recv.sink.close();
         savedOk = true;
@@ -258,17 +412,29 @@ export class FileReceiver {
         });
       }
     } catch (err) {
-      this.deps.onFileItemUpdate(normalizedId, { status: "failed", speedBytesPerSec: undefined });
+      if (recv.isPreview) {
+        this.deps.onFileItemUpdate(normalizedId, {
+          progress: 0,
+          status: "offered",
+          speedBytesPerSec: undefined,
+        });
+      } else {
+        this.deps.onFileItemUpdate(normalizedId, { status: "failed", speedBytesPerSec: undefined });
+      }
       throw err;
     } finally {
       this.watchdog.clear(normalizedId);
       recv.hashWriter.clear();
-      this.sessionMemUsed = Math.max(0, this.sessionMemUsed - recv.addedMemoryBytes);
-      this.activeRecvFiles.delete(normalizedId);
-      if (savedOk) {
-        this.offers.delete(normalizedId);
+      if (!previewCached) {
+        this.sessionMemUsed = Math.max(0, this.sessionMemUsed - recv.addedMemoryBytes);
       }
-      recordBatchOutcome(recv.batch, savedOk, this.deps.onSaveResult);
+      this.activeRecvFiles.delete(normalizedId);
+      if (!recv.isPreview) {
+        if (savedOk) {
+          this.offers.delete(normalizedId);
+        }
+        recordBatchOutcome(recv.batch, savedOk, this.deps.onSaveResult);
+      }
     }
   }
 
@@ -291,6 +457,7 @@ export class FileReceiver {
     sink: FileSink,
     addedMemoryBytes: number,
     batch: SaveBatchTracker,
+    isPreview = false,
   ): Promise<void> {
     const fileIdBytes = hexToBytes(meta.fileId);
     const resumeOffset = sink.initialBytes ?? 0;
@@ -312,6 +479,7 @@ export class FileReceiver {
       speedMeter: new TransferSpeedMeter(resumeOffset),
       addedMemoryBytes,
       batch,
+      isPreview,
     };
     this.activeRecvFiles.set(meta.fileId, recv);
     this.deps.onFileItemUpdate(meta.fileId, { progress: initialProgress, status: "transferring" });
@@ -332,8 +500,16 @@ export class FileReceiver {
     const recv = this.activeRecvFiles.get(fileIdHex);
     if (!recv) return;
     await this.cleanupRecv(fileIdHex, true);
-    this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
-    recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
+    if (recv.isPreview) {
+      this.deps.onFileItemUpdate(fileIdHex, {
+        progress: 0,
+        status: "offered",
+        speedBytesPerSec: undefined,
+      });
+    } else {
+      this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
+      recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
+    }
   }
 
   private async cleanupRecv(fileIdHex: string, abortSink: boolean): Promise<void> {

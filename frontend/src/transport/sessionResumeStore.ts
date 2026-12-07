@@ -28,7 +28,7 @@ function sanitizeMessagesForStorage(messages: ChatItem[], stripThumbnails: boole
     if (item.kind === "text") {
       out.push({ ...item });
     } else if (item.kind === "file") {
-      const { speedBytesPerSec: _, thumbnail, ...rest } = item;
+      const { speedBytesPerSec: _, previewUrl: _previewUrl, thumbnail, ...rest } = item;
       out.push({
         ...rest,
         ...(stripThumbnails || !thumbnail ? {} : { thumbnail }),

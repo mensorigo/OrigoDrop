@@ -4,6 +4,12 @@ import { SessionCipher } from "@/crypto/cipher";
 import { toHex } from "@/crypto/derive";
 import { StreamingSha256 } from "@/crypto/sha256";
 import { AppError, normalizeError } from "@/errors/appError";
+import { isRasterImageFile, isVideoFile } from "@/lib/media";
+import {
+  deletePendingSendFile,
+  loadPendingSendFiles,
+  savePendingSendFile,
+} from "@/storage/pendingSendStore";
 import { sanitizeFilename } from "@/storage/sanitize";
 import { CreditWindow } from "@/transfer/creditWindow";
 import { extractMediaThumbnail } from "@/transfer/mediaThumbnail";
@@ -38,19 +44,64 @@ export interface FileSenderDeps {
   acquireWakeLock: () => Promise<void>;
   releaseWakeLock: () => Promise<void>;
   onChatItemAdd: (item: ChatItem) => void;
+  onChatItemsAdd?: (items: ChatItem[]) => void;
   onFileItemUpdate: (
     fileId: string,
-    patch: Partial<Pick<FileChatItem, "progress" | "status" | "speedBytesPerSec">>,
+    patch: Partial<Pick<FileChatItem, "progress" | "status" | "speedBytesPerSec" | "previewUrl">>,
   ) => void;
   onTransferBytes: (bytes: number) => void;
   onError: (err: AppError) => void;
 }
 
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!/^[0-9a-f]{32}$/i.test(hex)) return null;
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
 export class FileSender {
   private activeSendFiles = new Map<string, ActiveSendFile>();
+  private previewUrls = new Map<string, string>();
   private activeSendCount = 0;
+  private currentRoomId: string | null = null;
 
   constructor(private readonly deps: FileSenderDeps) {}
+
+  setRoomId(roomId: string | null): void {
+    this.currentRoomId = roomId;
+  }
+
+  async restorePendingFiles(roomId: string): Promise<Set<string>> {
+    this.currentRoomId = roomId;
+    const restored = await loadPendingSendFiles(roomId);
+    const restoredIds = new Set<string>();
+    for (const [fileIdHex, file] of restored.entries()) {
+      const fileIdBytes = hexToBytes(fileIdHex);
+      if (!fileIdBytes) continue;
+      this.activeSendFiles.set(fileIdHex, {
+        file,
+        fileIdBytes,
+        fileIdHex,
+        credits: new CreditWindow(appConfig.recvWindowBytes),
+        pumping: false,
+        paused: false,
+      });
+      restoredIds.add(fileIdHex);
+      if (isRasterImageFile(file) || isVideoFile(file)) {
+        const existingUrl = this.previewUrls.get(fileIdHex);
+        if (existingUrl) {
+          URL.revokeObjectURL(existingUrl);
+        }
+        const previewUrl = URL.createObjectURL(file);
+        this.previewUrls.set(fileIdHex, previewUrl);
+        this.deps.onFileItemUpdate(fileIdHex, { previewUrl });
+      }
+    }
+    return restoredIds;
+  }
 
   reset(): void {
     for (const entry of this.activeSendFiles.values()) {
@@ -58,6 +109,10 @@ export class FileSender {
       entry.credits.abort();
     }
     this.activeSendFiles.clear();
+    for (const url of this.previewUrls.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.previewUrls.clear();
     this.activeSendCount = 0;
   }
 
@@ -88,6 +143,12 @@ export class FileSender {
       entry.credits.abort();
       this.activeSendFiles.delete(fileId);
     }
+    const previewUrl = this.previewUrls.get(fileId);
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      this.previewUrls.delete(fileId);
+    }
+    void deletePendingSendFile(fileId);
   }
 
   grantCredits(fileId: string, creditBytes: number): void {
@@ -95,66 +156,101 @@ export class FileSender {
   }
 
   async offerFile(file: File): Promise<void> {
-    if (file.size < 0 || file.size > appConfig.maxFileBytes) {
-      throw new AppError("ERR_FRAME_TOO_LARGE", true);
+    await this.offerFiles([file]);
+  }
+
+  async offerFiles(files: File[]): Promise<void> {
+    if (files.length === 0) return;
+    for (const file of files) {
+      if (file.size < 0 || file.size > appConfig.maxFileBytes) {
+        throw new AppError("ERR_FRAME_TOO_LARGE", true);
+      }
     }
     const ch = this.deps.getChannel();
     if (!ch || !ch.isOpen()) {
       throw new AppError("ERR_CHANNEL_NOT_READY", true);
     }
-    const preview = await extractMediaThumbnail(file);
-    const fileIdBytes = new Uint8Array(16);
-    crypto.getRandomValues(fileIdBytes);
-    const fileIdHex = toHex(fileIdBytes);
     const chunkSize = ch.maxChunkBytes();
-    const totalChunks = Math.ceil(file.size / chunkSize);
+    const baseTimestamp = Date.now();
 
-    this.activeSendFiles.set(fileIdHex, {
-      file,
-      fileIdBytes,
-      fileIdHex,
-      credits: new CreditWindow(appConfig.recvWindowBytes),
-      pumping: false,
-      paused: false,
-    });
+    const prepared = await Promise.all(
+      files.map(async (file, index) => {
+        const preview = await extractMediaThumbnail(file);
+        const mediaKind =
+          preview?.mediaKind ??
+          (isRasterImageFile(file) ? "image" : isVideoFile(file) ? "video" : undefined);
+        const fileIdBytes = new Uint8Array(16);
+        crypto.getRandomValues(fileIdBytes);
+        const fileIdHex = toHex(fileIdBytes);
+        const totalChunks = Math.ceil(file.size / chunkSize);
+        const previewUrl = mediaKind ? URL.createObjectURL(file) : undefined;
+        const meta: FileMetaPayload = {
+          fileId: fileIdHex,
+          name: sanitizeFilename(file.name),
+          size: file.size,
+          totalChunks,
+          chunkSize,
+          ...(mediaKind ? { mediaKind } : {}),
+          ...(preview
+            ? {
+                thumbnail: preview.thumbnail,
+                duration: preview.duration,
+              }
+            : {}),
+        };
+        const chatItem: FileChatItem = {
+          id: fileIdHex,
+          sender: "self",
+          kind: "file",
+          fileId: fileIdHex,
+          name: meta.name,
+          size: file.size,
+          progress: 0,
+          status: "offered",
+          thumbnail: meta.thumbnail,
+          previewUrl,
+          mediaKind: meta.mediaKind,
+          duration: meta.duration,
+          timestamp: baseTimestamp + index,
+          read: false,
+        };
+        return { file, fileIdBytes, fileIdHex, previewUrl, meta, chatItem };
+      }),
+    );
 
-    const meta: FileMetaPayload = {
-      fileId: fileIdHex,
-      name: sanitizeFilename(file.name),
-      size: file.size,
-      totalChunks,
-      chunkSize,
-      ...(preview
-        ? {
-            thumbnail: preview.thumbnail,
-            mediaKind: preview.mediaKind,
-            duration: preview.duration,
-          }
-        : {}),
-    };
+    for (const entry of prepared) {
+      if (entry.previewUrl) {
+        this.previewUrls.set(entry.fileIdHex, entry.previewUrl);
+      }
+      this.activeSendFiles.set(entry.fileIdHex, {
+        file: entry.file,
+        fileIdBytes: entry.fileIdBytes,
+        fileIdHex: entry.fileIdHex,
+        credits: new CreditWindow(appConfig.recvWindowBytes),
+        pumping: false,
+        paused: false,
+      });
+    }
 
-    this.deps.onChatItemAdd({
-      id: fileIdHex,
-      sender: "self",
-      kind: "file",
-      fileId: fileIdHex,
-      name: meta.name,
-      size: file.size,
-      progress: 0,
-      status: "offered",
-      thumbnail: meta.thumbnail,
-      mediaKind: meta.mediaKind,
-      duration: meta.duration,
-      timestamp: Date.now(),
-      read: false,
-    });
+    if (prepared.length > 1 && this.deps.onChatItemsAdd) {
+      this.deps.onChatItemsAdd(prepared.map((entry) => entry.chatItem));
+    } else {
+      for (const entry of prepared) {
+        this.deps.onChatItemAdd(entry.chatItem);
+      }
+    }
 
-    try {
-      await this.deps.sendControlFrame(FrameType.FileMeta, fileIdBytes, meta);
-    } catch (err) {
-      this.activeSendFiles.delete(fileIdHex);
-      this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
-      throw err;
+    for (const entry of prepared) {
+      try {
+        await this.deps.sendControlFrame(FrameType.FileMeta, entry.fileIdBytes, entry.meta);
+        if (appConfig.reconnectEnabled && this.currentRoomId) {
+          void savePendingSendFile(this.currentRoomId, entry.fileIdHex, entry.file);
+        }
+      } catch (err) {
+        this.activeSendFiles.delete(entry.fileIdHex);
+        this.deps.onFileItemUpdate(entry.fileIdHex, { status: "failed" });
+        throw err;
+      }
     }
   }
 
@@ -285,6 +381,7 @@ export class FileSender {
     } finally {
       if (completed || !entry.paused) {
         this.activeSendFiles.delete(fileIdHex);
+        void deletePendingSendFile(fileIdHex);
       } else {
         entry.pumping = false;
         entry.paused = false;

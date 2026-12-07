@@ -20,6 +20,7 @@ export interface ChatComposerProps {
   onClearPendingFiles: () => void;
   onSendText: (text: string) => Promise<void>;
   onSendFile: (file: File) => Promise<void>;
+  onSendFiles: (files: File[]) => Promise<void>;
 }
 
 const ARCHIVE_EXT_RE = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|lz|lz4|cab|iso)$/i;
@@ -32,6 +33,7 @@ export function ChatComposer({
   onClearPendingFiles,
   onSendText,
   onSendFile,
+  onSendFiles,
 }: ChatComposerProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
@@ -57,8 +59,10 @@ export function ChatComposer({
         setText("");
       }
       if (filesToSend.length > 0) {
-        for (const file of filesToSend) {
-          await onSendFile(file);
+        if (filesToSend.length === 1) {
+          await onSendFile(filesToSend[0]);
+        } else {
+          await onSendFiles(filesToSend);
         }
         onClearPendingFiles();
       }

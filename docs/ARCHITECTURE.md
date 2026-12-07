@@ -28,8 +28,8 @@ For wire format byte layouts and HKDF domain labels, see [PROTOCOL.md](PROTOCOL.
 
 ## 2. Frontend Transport, Transfer & Storage
 
-### Per-File Pinned Transport Channel (`frontend/src/transfer/fileTransferEngine.ts` — `pumpFileChunks`)
-- **Why pin `pinnedCh` for the lifetime of a file transfer**: Relay frames use 256 KiB chunks while WebRTC P2P uses 32 KiB chunks (under Chrome/Safari SCTP limits). Switching channels mid-file causes `ERR_FRAME_TOO_LARGE` on P2P and cross-channel `FileComplete` races against in-flight chunks.
+### Per-File Pinned Transport Channel (`frontend/src/transfer/fileSender.ts` — `pumpFileChunks`)
+- **Why pin `pinnedCh` for the lifetime of a file transfer**: Relay frames use `256 KiB` chunks while WebRTC P2P defaults to `128 KiB` chunks (automatically negotiated down under `sctp.maxMessageSize`). Switching channels mid-file causes `ERR_FRAME_TOO_LARGE` on P2P and cross-channel `FileComplete` races against in-flight chunks. Sender disk reads are batched in `2 MiB` slices (`fileReadBatchBytes`) to minimize IPC overhead.
 - **`seq` vs `counter`**: `seq` is per-file chunk order (`0, 1, 2...`) consumed by `OrderedChunkWriter`; `counter` is per-session encryption order consumed by `SessionCipher`'s nonce and replay window.
 
 ### 4-Tier ICE Fallback & ICE Jitter Self-Healing (`server/internal/handler/ice.go`, `frontend/src/transport/webrtc.channel.ts`, `frontend/src/transport/coordinator.ts`)
@@ -39,15 +39,20 @@ For wire format byte layouts and HKDF domain labels, see [PROTOCOL.md](PROTOCOL.
 - **Credential endpoint protection**: `GET /api/ice-servers` uses a dedicated `10 RPM / burst 5` per-IP rate limiter in `server/main.go` and validates `stun:`/`stuns:`/`turn:`/`turns:` URL schemes at startup.
 
 ### Credit-Based Flow Control & Receiver Stall Watchdog (`frontend/src/transfer/creditWindow.ts`, `frontend/src/transfer/fileReceiver.ts`)
-- **Why initial 8 MiB window, 2 MiB ack step, 15s overall deadline**: Prevents the sender from saturating browser memory or WebRTC DataChannel buffers during gigabyte transfers. `waitFor(neededBytes, timeoutMs)` computes a single overall `deadline = Date.now() + timeoutMs` across loop iterations, so even a slow-trickle peer sending 1-byte `CreditAck`s still fails cleanly with `ERR_CONN_INTERRUPTED` after 15 seconds.
+- **Why initial `16 MiB` window, `4 MiB` ack step, 15s overall deadline**: Prevents the sender from saturating browser memory or WebRTC DataChannel buffers during gigabyte transfers while keeping high-BDP LAN and WAN links fed. `waitFor(neededBytes, timeoutMs)` computes a single overall `deadline = Date.now() + timeoutMs` across loop iterations, so even a slow-trickle peer sending 1-byte `CreditAck`s still fails cleanly with `ERR_CONN_INTERRUPTED` after 15 seconds.
 - **Non-positive grants & negative balance**: `grant()` ignores non-finite or `<= 0` values; `consume()` intentionally allows the balance to go negative if a peer under-acknowledges, faithfully reflecting the credit deficit instead of silently clamping to zero.
 - **20s receiver stall watchdog**: Because the frozen v1 wire protocol has no sender-abort frame and P2P can drop while WSS stays alive, `FileReceiver` arms a `20s` per-file inactivity timer after `FileAccept` (reset on every incoming chunk). Exceeding `20s` without progress aborts the sink, releases `sessionMemUsed`, marks the item `failed`, and closes the batch tracker; choosing `20s` (> sender's 15s credit timeout) avoids prematurely aborting a transfer rescued by ICE jitter self-healing.
 
-### Three-Tier Disk Sink Fallback (`frontend/src/storage/sinkFactory.ts`)
-- **Why `FSA → Blob (≤ 50 MiB) → ServiceWorker (> 50 MiB)`**:
+### Four-Tier Disk Sink Fallback & Write Coalescing (`frontend/src/storage/sinkFactory.ts`, `frontend/src/storage/bufferedStreamWriter.ts`)
+- **Why `FSA → OPFS → Blob (≤ 50 MiB) → ServiceWorker (> 50 MiB)`**:
   1. **File System Access API (`FSA`)** streams directly to disk with near-zero RAM on desktop Chromium.
-  2. **In-memory `Blob`** handles small files (≤ 50 MiB) reliably on iOS Safari, Firefox, and private browsing modes where ServiceWorker streaming is restricted.
-  3. **ServiceWorker streaming (`SW`)** handles > 50 MiB files on browsers without FSA without exhausting tab RAM.
+  2. **Origin Private File System (`OPFS`)** persists partial `.part` files for byte-level resume across refreshes, verified with full-file streaming SHA-256 on completion.
+  3. **In-memory `Blob`** handles small files (≤ 50 MiB, bounded by the `1 GiB` session cap) reliably on iOS Safari, Firefox, and private browsing modes where OPFS/ServiceWorker streaming is restricted.
+  4. **ServiceWorker streaming (`SW`)** handles > 50 MiB files on browsers without FSA/OPFS without exhausting tab RAM.
+- **2 MiB Write Coalescing**: `FSA` and `OPFS` wrap their `FileSystemWritableFileStream` in `BufferedStreamWriter` (`diskWriteBufferBytes = 2 MiB`) to avoid per-chunk cross-process IPC bottlenecks on gigabit LANs.
+
+### External Session Store (`frontend/src/hooks/sessionStore.ts`, `frontend/src/hooks/useOrigoDrop.ts`)
+- **Why `SessionStore` + `useSyncExternalStore`**: Top-level room/transfer orchestration lives in a pure TypeScript `SessionStore` backed by `sessionStateReducer`, keeping `useOrigoDrop.ts` a thin React adapter with zero mirrored `useRef`s or stale-closure drift.
 
 ### Verification Beat Timings (`frontend/src/hooks/useRoomFlow.ts`)
 - `KEX_BEAT_MS (380ms)`, `AUTH_BEAT_MS (380ms)`, `VERIFIED_HOLD_MS (560ms)`, `EXIT_SAFETY_MS (320ms)`: Pure UI transition choreography between the lobby verification stepper and the room stage (skipped immediately under `prefers-reduced-motion` or hidden tabs). Protocol state lives strictly in `RoomSession`.
@@ -72,9 +77,10 @@ For wire format byte layouts and HKDF domain labels, see [PROTOCOL.md](PROTOCOL.
 ### Immediate Kick on `mac_fail` (`server/internal/ws/handler.go` — `case "mac_fail"`)
 - **Why kick on first failure and destroy room at `MaxMACFailures` (5)**: A failed HMAC key confirmation indicates either a wrong secret or an active tampering attempt; immediately evicting the unverified peer protects the room while allowing the host to wait for the legitimate peer up to 5 attempts before permanently burning the room.
 
-### Binary Relay Check Ordering (`server/internal/ws/handler.go` — `forwardBinary`)
-- **Order**: `MaxFrameBytes` → `OtherPeer` exists → IP/Global `RelayBudget` → `RoomRelayQuota` → `rateLimiter.WaitN` (outside mutex) → `SendBinary`.
-- **Why**: Avoids charging relay quotas when the peer has already disconnected, and ensures `WaitN` never blocks while holding `RoomRelayQuota.mu`. Valid forwarded binary frames are exempt from `peer.MsgRate` (text signaling rate limit) and throttled by byte/frame relay quotas instead; rejected binary frames (when relay is disabled or no peer is present) still consume `peer.MsgRate` to prevent unthrottled spam.
+### Binary Relay Check Ordering & Async Write Pump (`server/internal/ws/handler.go`, `server/internal/ws/conn_writer.go`)
+- **Order**: `MaxFrameBytes` → `OtherPeer` (validated with `hasMatchingPeer`) → `RoomRelayQuota.Consume` → `waitRoomRate` (outside mutex, applied even before quota rejection) → `quotaOk` → IP/Global `RelayBudget` → bounded async `SendBinary`.
+- **Why**: Avoids charging relay quotas when the peer has already disconnected, prevents unthrottled quota-rejection loops, and ensures `WaitN` never blocks while holding `RoomRelayQuota.mu`. Each WebSocket connection runs a dedicated `writeLoop` with a bounded channel (`RELAY_WRITE_QUEUE_SIZE`, default 32 frames) so simultaneous bidirectional transfers cannot mutually block `readLoop`, while draining pending control text frames before closing.
+- **First-frame resume auth**: Reconnect credentials (`slot`, `resumeToken`) are transmitted in the first WebSocket `"resume"` envelope (`?resume=1`) rather than the URL query string so reverse-proxy access logs never capture resume tokens.
 
 ### Privacy-Preserving IP Prefix & Log Masking (`server/internal/middleware/ip.go`, `server/internal/logger/logger.go`)
 - **IPv6 `/64` normalization**: Residential IPv6 clients rotate interface IDs (low 64 bits) frequently; grouping by `/64` prevents trivial per-IP rate-limit bypass while remaining memory-only.
@@ -89,8 +95,9 @@ For wire format byte layouts and HKDF domain labels, see [PROTOCOL.md](PROTOCOL.
 ## 4. Layering, Single Sources of Truth & CI Gates
 
 - **Canonical `types/` & `lib/` entry points**: `ErrorCode` (`frontend/src/types/error.ts`, derived from `ERROR_CODES`) and `DerivedIdentity` (`frontend/src/types/identity.ts`) are imported exclusively from `types/` with no re-exports. Raster image MIME whitelists live solely in `frontend/src/lib/media.ts` and are reused by `storage/sanitize.ts` and `transfer/mediaThumbnail.ts`.
-- **Zero-dependency mechanical checks (`frontend/scripts/`)**: Instead of pulling heavy ESLint plugin trees for a handful of rules, three small Node scripts sharing `scripts/walk.mjs` run in `npm run check` and `.github/workflows/ci.yml`:
+- **Zero-dependency mechanical checks (`frontend/scripts/`)**: Instead of pulling heavy ESLint plugin trees for a handful of rules, four small Node scripts sharing `scripts/walk.mjs` run in `npm run check` and `.github/workflows/ci.yml`:
   - `check-boundaries.mjs`: Enforces unidirectional layer imports (static, dynamic `import()`, and side-effect imports).
   - `check-style.mjs`: Enforces bare `setTimeout`/`setInterval` (compatible with both browser and Node/Vitest without stubbing `window`).
   - `check-error-codes.mjs`: Parses all Go `ERR_*` constants in `server/internal/errs/errs.go` and verifies every backend code is mapped in `frontend/src/types/error.ts`.
-- **Backend formatting gate**: `.github/workflows/ci.yml` runs `gofmt -l .` before `go vet` and `go test -race`.
+  - `check-versions.mjs`: Verifies version and Go toolchain consistency across `package.json`, `app.config.ts`, `Dockerfile`, `docker-compose.yml`, `server/go.mod`, and both `README` files.
+- **Dual-browser E2E & backend formatting gate**: `.github/workflows/ci.yml` runs `gofmt -l .`, `go vet`, `go test -race`, frontend checks/unit tests/build, and a Playwright dual-Chromium E2E job (`frontend/e2e/room.spec.ts`) against the compiled single binary.
