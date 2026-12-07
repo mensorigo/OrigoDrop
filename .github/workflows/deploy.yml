@@ -25,6 +25,7 @@ jobs:
       SERVER_ARCH: ${{ vars.SERVER_ARCH || 'amd64' }}
       SERVER_PORT: ${{ vars.SERVER_PORT || '22' }}
       VITE_APP_VERSION_OVERRIDE: ${{ vars.VITE_APP_VERSION || '' }}
+      VITE_ENABLE_LAN_DISCOVERY: ${{ vars.VITE_ENABLE_LAN_DISCOVERY || 'true' }}
 
     steps:
       - uses: actions/checkout@v7

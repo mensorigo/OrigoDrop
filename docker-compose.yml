@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_APP_VERSION: "${VITE_APP_VERSION:-v1.2.15}"
+        VITE_ENABLE_LAN_DISCOVERY: "${VITE_ENABLE_LAN_DISCOVERY:-false}"
         VITE_GITHUB_URL: "${VITE_GITHUB_URL:-https://github.com/mensorigo/OrigoDrop}"
         VITE_FEEDBACK_URL: "${VITE_FEEDBACK_URL:-https://github.com/mensorigo/OrigoDrop/issues}"
     container_name: origodrop
