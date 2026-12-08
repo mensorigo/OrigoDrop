@@ -64,10 +64,11 @@ export class FileSystemAccessSink implements FileSink {
       finalName = `${stem} (${counter})${ext}`;
       counter += 1;
     }
-    usedNames?.add(finalName.toLowerCase());
-    const handle = await dir.getFileHandle(finalName, { create: true });
+    const safeFinalName = sanitizeFilename(finalName);
+    usedNames?.add(safeFinalName.toLowerCase());
+    const handle = await dir.getFileHandle(safeFinalName, { create: true });
     const writable = await handle.createWritable();
-    return new FileSystemAccessSink(writable, finalName, dir);
+    return new FileSystemAccessSink(writable, safeFinalName, dir);
   }
 
   async writeChunk(seq: number, data: Uint8Array): Promise<void> {

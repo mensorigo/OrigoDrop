@@ -8,7 +8,11 @@ import (
 	"origodrop/server/internal/logger"
 )
 
-const gcCloseWaitTimeout = 250 * time.Millisecond
+const (
+	gcCloseWaitTimeout    = 250 * time.Millisecond
+	gcMaxCloseConcurrency = 64
+	minBlacklistCap       = 1000
+)
 
 type pendingClose struct {
 	conn   PeerConn
@@ -76,11 +80,14 @@ func (m *Manager) GC(now time.Time) {
 		return
 	}
 	var wg sync.WaitGroup
+	sem := make(chan struct{}, gcMaxCloseConcurrency)
 	wg.Add(len(toClose))
 	for _, item := range toClose {
 		item := item
+		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
+			defer func() { <-sem }()
 			_ = item.conn.Close(item.code, item.reason)
 		}()
 	}
@@ -144,7 +151,35 @@ func (m *Manager) destroyLocked(r *Room, now time.Time) {
 		m.ipRooms[r.CreatorPrefix] = count - 1
 	}
 	if r.WasReady && m.cfg.BlacklistTTL > 0 {
-		m.blacklist[r.ID] = now.Add(m.cfg.BlacklistTTL)
+		m.addBlacklistLocked(r.ID, now)
 	}
 	m.log.Info("room destroyed", "room", logger.MaskRoomID(r.ID), "wasReady", r.WasReady)
+}
+
+func (m *Manager) addBlacklistLocked(roomID string, now time.Time) {
+	capLimit := m.cfg.MaxRooms * 4
+	if capLimit < minBlacklistCap {
+		capLimit = minBlacklistCap
+	}
+	if len(m.blacklist) >= capLimit {
+		for k, exp := range m.blacklist {
+			if !now.Before(exp) {
+				delete(m.blacklist, k)
+			}
+		}
+	}
+	if len(m.blacklist) >= capLimit {
+		var oldestKey string
+		var oldestExp time.Time
+		for k, exp := range m.blacklist {
+			if oldestKey == "" || exp.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = exp
+			}
+		}
+		if oldestKey != "" {
+			delete(m.blacklist, oldestKey)
+		}
+	}
+	m.blacklist[roomID] = now.Add(m.cfg.BlacklistTTL)
 }

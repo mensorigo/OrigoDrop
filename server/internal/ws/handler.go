@@ -17,6 +17,8 @@ import (
 	"origodrop/server/internal/wsconn"
 )
 
+const resumeAuthMaxBytes int64 = 4096
+
 type Handler struct {
 	rooms     *room.Manager
 	budget    *RelayBudget
@@ -74,7 +76,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = conn.CloseNow()
 	}()
 
-	conn.SetReadLimit(h.cfg.Relay.MaxFrameBytes)
+	conn.SetReadLimit(resumeAuthMaxBytes)
 	wrapper := wsconn.New(conn, h.cfg.Relay.WriteQueueSize, h.cfg.Relay.WriteTimeout)
 	defer wrapper.StopNow()
 
@@ -94,6 +96,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.sendErrorAndClose(wrapper, *appErr)
 		return
 	}
+	conn.SetReadLimit(h.cfg.Relay.MaxFrameBytes)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -204,8 +207,7 @@ func (h *Handler) readLoop(ctx context.Context, roomID string, peer *room.Peer, 
 			if peers := h.rooms.MarkVerifyReady(roomID, peer.Slot, peer.ID); len(peers) == 2 {
 				syncMsg := room.Envelope{V: 1, Type: "sync_verified"}
 				for _, target := range peers {
-					target := target
-					go h.sendEnvelope(target.Conn, syncMsg)
+					h.sendEnvelope(target.Conn, syncMsg)
 				}
 			}
 		case "ecdh_pub", "key_confirm", "enc_signal":

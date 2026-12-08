@@ -94,7 +94,7 @@ export class ReceiveOfferCatalog {
     if (!normalizedId) {
       throw new AppError("ERR_BAD_REQUEST", true, "Invalid fileId format");
     }
-    if (!Number.isFinite(meta.size) || meta.size < 0 || meta.size > appConfig.maxFileBytes) {
+    if (!Number.isSafeInteger(meta.size) || meta.size < 0 || meta.size > appConfig.maxFileBytes) {
       throw new AppError("ERR_FRAME_TOO_LARGE", true, "Invalid or oversized file offer");
     }
     if (!this.offers.has(normalizedId) && this.offers.size >= transferConfig.maxOffersPerSession) {
@@ -135,7 +135,7 @@ export class ReceiveOfferCatalog {
         normalizedId &&
         typeof meta.name === "string" &&
         typeof meta.size === "number" &&
-        Number.isFinite(meta.size) &&
+        Number.isSafeInteger(meta.size) &&
         meta.size >= 0 &&
         meta.size <= appConfig.maxFileBytes
       ) {

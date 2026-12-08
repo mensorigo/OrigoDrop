@@ -10,6 +10,7 @@ export interface TransferConfig {
   readonly maxTextChars: number;
   readonly defaultMaxCreditBytes: number;
   readonly maxPendingChunkBytes: number;
+  readonly maxPendingChunks: number;
   readonly maxDuplicateFileSuffix: number;
   readonly downloadUrlRevokeMs: number;
   readonly swReadyTimeoutMs: number;
@@ -37,6 +38,7 @@ export const transferConfig: TransferConfig = {
   maxTextChars: envNumber("VITE_MAX_TEXT_CHARS", 16_000),
   defaultMaxCreditBytes: envNumber("VITE_DEFAULT_MAX_CREDIT_BYTES", 16 * 1024 * 1024),
   maxPendingChunkBytes: envNumber("VITE_MAX_PENDING_CHUNK_BYTES", 32 * 1024 * 1024),
+  maxPendingChunks: envNumber("VITE_MAX_PENDING_CHUNKS", 2048),
   maxDuplicateFileSuffix: envNumber("VITE_MAX_DUPLICATE_FILE_SUFFIX", 9999),
   downloadUrlRevokeMs: envNumber("VITE_DOWNLOAD_URL_REVOKE_MS", 15_000),
   swReadyTimeoutMs: envNumber("VITE_SW_READY_TIMEOUT_MS", 5000),

@@ -10,13 +10,20 @@ export class OrderedChunkWriter {
   constructor(
     private readonly onOrderedChunk: (chunk: Uint8Array) => Promise<void> | void,
     private readonly maxPendingBytes = transferConfig.maxPendingChunkBytes,
+    private readonly maxPendingChunks = transferConfig.maxPendingChunks,
   ) {}
 
   async push(seq: number, data: Uint8Array): Promise<void> {
+    if (!Number.isSafeInteger(seq) || seq < 0) {
+      throw new AppError("ERR_BAD_REQUEST", true, "Invalid chunk sequence number");
+    }
     if (seq < this.nextSeq || this.pending.has(seq)) {
       return;
     }
-    if (this.pendingBytes + data.byteLength > this.maxPendingBytes) {
+    if (
+      this.pending.size >= this.maxPendingChunks ||
+      this.pendingBytes + data.byteLength > this.maxPendingBytes
+    ) {
       throw new AppError("ERR_STORAGE_FAILED", true, "Pending chunk buffer limit exceeded");
     }
     this.pending.set(seq, data);

@@ -301,6 +301,20 @@ export class FileReceiver {
     if (!recv) return;
 
     const writtenBefore = recv.sink.bytesWritten();
+    if (!Number.isSafeInteger(seq) || seq < 0 || writtenBefore + plaintext.byteLength > recv.meta.size) {
+      await this.cleanupRecv(fileIdHex, true);
+      if (recv.isPreview) {
+        this.deps.onFileItemUpdate(fileIdHex, {
+          progress: 0,
+          status: "offered",
+          speedBytesPerSec: undefined,
+        });
+      } else {
+        this.deps.onFileItemUpdate(fileIdHex, { status: "failed" });
+        recordBatchOutcome(recv.batch, false, this.deps.onSaveResult);
+      }
+      throw new AppError("ERR_FRAME_TOO_LARGE", true, "Received bytes exceed declared file size");
+    }
     try {
       await recv.sink.writeChunk(seq, plaintext);
       await recv.hashWriter.push(seq, plaintext);
